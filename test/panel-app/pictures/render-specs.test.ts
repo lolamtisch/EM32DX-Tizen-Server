@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { renderName, type RenderSpec, SCREEN, specOf } from '../../../src/lib/panel-app/pictures/render-specs.js'
-import { BATTERY, FILL, fresh, inRoom, JPEG, matIn, PNG, setup } from '../../helpers/panel-app.js'
+import { BATTERY, FILL, fresh, inRoom, JPEG, matIn, picture, PNG, setup } from '../../helpers/panel-app.js'
 import { at } from '../../helpers/time.js'
 
 const FILE = '3f2a9c0d1e4b5a6c'
@@ -73,5 +73,25 @@ describe('the renders a panel may be given', () => {
     expect(found(given[3]!)).toBe(false)
     expect(found(given[2]!)).toBe(true)
   })
-})
 
+  it("hold a playlist's pictures with the options of the schedule entry that shows it, under their own", async () => {
+    const test = setup()
+    cleanup = test.cleanup
+    const { ctx, panel } = test
+    const list = ctx.playlists.create('One')
+    ctx.playlists.replace(list.id, { name: 'One', entries: [{ type: 'image', upload: 0, options: { caption: { text: 'monet' } } }] }, [{ data: await picture(64, 32, '#3a6') }])
+    // The same playlist twice, shown differently: each has its own render.
+    const entries = [
+      { type: 'playlist' as const, cron: '0 9 * * *', playlist: list.id, options: FILL },
+      { type: 'playlist' as const, cron: '0 11 * * *', playlist: list.id, options: mat('cream') },
+      { type: 'playlist' as const, cron: '0 13 * * *', playlist: list.id },
+    ]
+    ctx.schedulers.replace(panel.id, { standby: 'deep', entries })
+    const given = ['2026-10-28T09:01', '2026-10-28T11:01', '2026-10-28T13:01'].map((t) => ctx.conversation.answer(panel, BATTERY, at(t)).file_id)
+    expect(new Set(given).size).toBe(3)
+    for (const name of given) expect(await ctx.renders.rendered(panel.id, name)).not.toBeNull()
+    // Kept, too: pruning leaves the files.
+    const files = new Set(ctx.renderSpecs.inUse(panel.id).flatMap((spec) => ctx.renders.filesOf(spec)))
+    for (const name of given) expect(files.has(`${name}.jpg`)).toBe(true)
+  })
+})

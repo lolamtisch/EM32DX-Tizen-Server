@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import type { Panel, PanelRegistry } from '../../panels/registry.js'
 import type { PictureLibrary } from './library.js'
-import { FILL_OPTIONS, PIPELINE, type RenderOptions, type RenderValues, resolveValues, type Target } from '../render/index.js'
+import { FILL_OPTIONS, layeredOptions, PIPELINE, type RenderOptions, type RenderValues, resolveValues, type Target } from '../render/index.js'
 import { canonical } from '../../canonical.js'
 import { readValues } from '../render/values.js'
 import { pickedPlaylist, type PlaylistEntry } from '../playlist/model.js'
@@ -72,12 +72,25 @@ export class RenderSpecs {
     private readonly pictures: PictureLibrary,
   ) {}
 
-  /** The entries the panel shows: its schedulers' (the configured one and the one it follows), and those of the playlists they pick. */
+  /**
+   * The entries the panel shows: its schedulers' (the configured one and the
+   * one it follows), and those of the playlists they pick, each with the
+   * options of the scheduler entry that picks it under its own, as the
+   * timeline shows it. A playlist picked with different options is in there
+   * once for each.
+   */
   entries(panelId: string): (SchedulerEntry | PlaylistEntry)[] {
     const own = this.schedulerEntries(panelId)
     const all = this.playlists.list()
-    const picked = new Set(own.flatMap((e) => (e.type === 'playlist' ? (pickedPlaylist(all, e.playlist) ?? []) : [])))
-    return [...own, ...[...picked].flatMap((id) => this.playlists.entries(id))]
+    const picked = new Map<string, { id: number; options: RenderOptions }>()
+    for (const e of own) {
+      const id = e.type === 'playlist' ? pickedPlaylist(all, e.playlist) : null
+      if (id !== null) picked.set(canonical({ id, options: e.options }), { id, options: e.options })
+    }
+    const shown = [...picked.values()].flatMap(({ id, options }) =>
+      this.playlists.entries(id).map((e) => ({ ...e, options: layeredOptions(options, e.options) })),
+    )
+    return [...own, ...shown]
   }
 
   /** The entries of the panel's schedulers alone: the configured one and the one it still follows. */
