@@ -6,6 +6,7 @@ import { type MdcClientOptions, wakePanel } from './mdc/index.js'
 import { BatteryLog } from './panel-app/battery/log.js'
 import { AppConversation } from './panel-app/conversation/conversation.js'
 import { PanelEvents } from './panel-app/events.js'
+import { FilterChecks } from './panel-app/filters/checks.js'
 import { AppInstaller } from './panel-app/package/installer.js'
 import { AppPackages } from './panel-app/package/packages.js'
 import { PanelDevice } from './panel-app/device/panel-device.js'
@@ -172,7 +173,7 @@ export function panelApp(
   const renders = new RenderCache(dataDir, pictures, renderSpecs)
   const schedulers = new SchedulerEditor(schedulerRepo, playlistRepo, transaction, pictures, clock, events)
   const playlists = new PlaylistEditor(playlistRepo, transaction, pictures, events)
-  const playlistRotation = new PlaylistRotation(playlistRepo, pictures, clock)
+  const playlistRotation = new PlaylistRotation(playlistRepo, pictures, clock, new FilterChecks((panelId, fileId) => pictures.source(panelId, fileId), log))
   const urls = new UrlPictureFetcher(downloads, transaction, pictures, panelLog, clock, timings.fetch, log, events, { download: options.download })
   const pruner = new PicturePruner(playlistRepo, downloads, pictures, renderSpecs, renders)
   const screen = new PanelScreen(pictures, downloads, playlistRotation, timings.sleep)
@@ -198,7 +199,7 @@ export function panelApp(
   )
   const device = new PanelDevice(panels, packages, wol, clock, timings, activity, log, options.mdc)
   const conversation = new AppConversation({ panels, transaction, packages, states, schedulers: schedulerRepo, playlists: playlistRotation, screen, urls, downloads, device, events, panelLog, clock, timings, log, activity })
-  const status = new PanelStatus({ packages, states, schedulers: schedulerRepo, screen, playlists: playlistRotation, pictures, renderSpecs, downloads, battery, clock, activity })
+  const status = new PanelStatus({ packages, states, schedulers: schedulerRepo, screen, playlists: playlistRotation, pictures, renderSpecs, downloads, battery, clock, events, activity })
   const installer = new AppInstaller({ settings, certs, packages, device, states, panelLog, status, clock, log, activity })
   const websocket = new WebSocketHub()
   const live = new LiveUpdates(websocket, { panels, status, certs, playlists, downloads }, log)

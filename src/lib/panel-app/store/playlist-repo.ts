@@ -2,6 +2,7 @@ import { and, asc, eq, notInArray } from 'drizzle-orm'
 import type { Db } from '../../db.js'
 import { playlistCursors, playlistEntries, playlists, schedulerEntries } from '../../schema.js'
 import { toIso } from '../../time.js'
+import { FILTER_KEYS, type FilterKey } from '../filters/model.js'
 import { moveCursor, normalizePlaylistEntry, type Orientation, panelOrder, type Playlist, type PlaylistCursor, type PlaylistEntry, skipsLeft } from '../playlist/model.js'
 
 /*
@@ -76,13 +77,20 @@ export class PlaylistRepo {
 
   /** Where the panel is in the playlist: at its start, with nothing taken, until it takes a picture. */
   cursor(panelId: string, playlistId: number): Required<PlaylistCursor> {
-    return (
-      this.db
-        .select({ cursor: playlistCursors.cursor, lastTakenAt: playlistCursors.takenAt, skipped: playlistCursors.skipped, seed: playlistCursors.seed })
-        .from(playlistCursors)
-        .where(and(eq(playlistCursors.panelId, panelId), eq(playlistCursors.playlistId, playlistId)))
-        .get() ?? { cursor: 0, lastTakenAt: null, skipped: [], seed: null }
-    )
+    const at = this.db
+      .select({
+        cursor: playlistCursors.cursor,
+        lastTakenAt: playlistCursors.takenAt,
+        skipped: playlistCursors.skipped,
+        seed: playlistCursors.seed,
+        filters: playlistCursors.filters,
+      })
+      .from(playlistCursors)
+      .where(and(eq(playlistCursors.panelId, panelId), eq(playlistCursors.playlistId, playlistId)))
+      .get()
+    if (!at) return { cursor: 0, lastTakenAt: null, skipped: [], seed: null, filters: [] }
+    // A filter there is no more does not count.
+    return { ...at, filters: at.filters.filter((f) => FILTER_KEYS.includes(f)) }
   }
 
   /** The panel set to show the entry at `position` now, with nothing taken or skipped: its next occurrence takes it before moving on. */
@@ -187,7 +195,16 @@ export class PlaylistRepo {
     })
   }
 
-  /** `seed` left out: the order stays. */
+  /** The filters the playlist's pictures have to pass on the panel; where the panel is in it stays. */
+  setFilters(panelId: string, playlistId: number, filters: FilterKey[]): void {
+    this.db
+      .insert(playlistCursors)
+      .values({ panelId, playlistId, filters })
+      .onConflictDoUpdate({ target: [playlistCursors.panelId, playlistCursors.playlistId], set: { filters } })
+      .run()
+  }
+
+  /** `seed` left out: the order stays. The filters always do. */
   setCursor(panelId: string, playlistId: number, cursor: number, takenAt: string | null, skipped: number[] = [], seed?: number | null): void {
     this.db
       .insert(playlistCursors)

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { type Context } from '../../../src/lib/context.js'
 import { NoSuchEntry } from '../../../src/lib/panel-app/errors.js'
-import { activePosition, moveCursor, nextPosition, panelOrder, playlistNext, skipsLeft, type PlaylistEntry } from '../../../src/lib/panel-app/playlist/model.js'
+import { activePosition, moveCursor, nextPosition, panelOrder, skipsLeft } from '../../../src/lib/panel-app/playlist/model.js'
 import { toReport } from '../../../src/lib/panel-app/protocol/report.js'
 import { toIso } from '../../../src/lib/time.js'
 import { type Panel } from '../../../src/lib/panels/registry.js'
@@ -18,15 +18,6 @@ beforeEach(() => ({ ctx, panel, cleanup } = setup({ clock: new FakeClock(noon())
 afterEach(() => cleanup())
 
 describe('the playlists', () => {
-  it('takes the next entry, wrapping around (playlistNext)', () => {
-    const entries: PlaylistEntry[] = [0, 1, 2].map((i) => ({ id: i + 1, type: 'image', image: `f${i}`, url: null, options: {} }))
-    expect(playlistNext([], 0)).toBeNull()
-    expect(playlistNext(entries, 2)).toMatchObject({ entry: { id: 3 }, cursor: 0 })
-    // A cursor before the first and past the last wrap too.
-    expect(playlistNext(entries, -1)).toMatchObject({ entry: { id: 3 }, cursor: 0 })
-    expect(playlistNext(entries, 4)).toMatchObject({ entry: { id: 2 }, cursor: 2 })
-  })
-
   it('creates, renames (with a save) and removes playlists', () => {
     const one = ctx.playlists.create('One')
     const two = ctx.playlists.create('Two')

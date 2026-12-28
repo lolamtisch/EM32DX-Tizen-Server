@@ -14,12 +14,12 @@ import type { PanelScreen } from '../pictures/panel-screen.js'
 import { type AnswerPicture, type NextAnswer, toWire } from '../protocol/answer.js'
 import { formatGap, type Hello, isFreshWake } from '../protocol/hello.js'
 import { isNextKey, type KnownReport, logChars, type Report, type ReportOf } from '../protocol/report.js'
-import { nowEntry, type Scheduler, type SchedulerEntry } from '../scheduler/model.js'
+import { lastOccurrence, nowEntry, type Scheduler, type SchedulerEntry } from '../scheduler/model.js'
 import type { SchedulerRepo } from '../store/scheduler-repo.js'
-import type { PlaylistRotation, PlaylistTake } from '../playlist/rotation.js'
+import type { PlaylistLook, PlaylistRotation, PlaylistTake } from '../playlist/rotation.js'
 import { pickedPlaylist } from '../playlist/model.js'
 import type { PanelStateStore } from '../lifecycle/state-store.js'
-import { dueDownloads } from '../scheduler/timeline.js'
+import { dueDownloads, earlyMs, LOOK_BACK_MS } from '../scheduler/timeline.js'
 import type { Timings } from '../timings.js'
 import type { UrlPictureRepo } from '../store/url-picture-repo.js'
 import type { UrlPictureFetcher } from '../pictures/url-pictures.js'
@@ -57,18 +57,52 @@ export class AppConversation {
   /**
    * Downloads the url entries' pictures that are due before the question is
    * answered (timeline.ts dueDownloads): a url entry that has come is shown in
-   * this answer.
+   * this answer. The next picture of each playlist too, and with filters on
+   * the playlist, that it passes them: else the one after it, and so on.
    */
-  fetchDue(panelId: string, { now = this.p.clock.now(), fresh = false }: { now?: number; fresh?: boolean } = {}): Promise<void> {
+  async fetchDue(panelId: string, { now = this.p.clock.now(), fresh = false }: { now?: number; fresh?: boolean } = {}): Promise<void> {
     const { urls, downloads, schedulers, timings, playlists } = this.p
     const downloaded = downloads.downloaded(panelId)
     // The scheduler's url entries' pictures (timeline.ts), and the next one of each playlist a playlist entry shows, when it is a url entry whose picture is due (PlaylistRotation.due).
     const scheduler = schedulers.get(panelId)
     const due = new Map(dueDownloads(scheduler, downloaded, now, fresh, timings.sleep).map((d) => [d.url, d]))
     const all = playlists.list()
-    const shown = new Set(scheduler.entries.flatMap((e) => (e.type === 'playlist' ? [pickedPlaylist(all, e.playlist)] : [])))
-    for (const id of shown) if (id !== null) for (const d of playlists.due(panelId, id, downloaded, now)) due.set(d.url, d)
-    return urls.fetch(panelId, [...due.values()])
+    const panel = this.p.panels.get(panelId)
+    const shown = scheduler.entries.flatMap((entry) => {
+      const id = entry.type === 'playlist' ? pickedPlaylist(all, entry.playlist) : null
+      if (id === null || !panel) return []
+      const until = now + (fresh ? earlyMs(scheduler.standby, timings.sleep) : 0)
+      const came = lastOccurrence({ ...scheduler, entries: [entry] }, until, now - LOOK_BACK_MS)?.at
+      return [{ id, came, look: this.p.screen.lookOf(panel, this.p.states.get(panelId), entry) }]
+    })
+    for (const { id, ...how } of shown) for (const d of playlists.due(panelId, id, downloaded, now, how)) due.set(d.url, d)
+    const walks = async () => {
+      await urls.fetch(panelId, [...due.values()])
+      for (const { id, came, look } of shown) if (playlists.position(panelId, id).filters.length) await this.findNext(panelId, id, look, now, came)
+    }
+    await this.within(panelId, walks())
+  }
+
+  /** The next picture of a playlist that passes the panel's filters, looked for: url pictures are downloaded as it comes to them, each once. */
+  private async findNext(panelId: string, playlistId: number, look: PlaylistLook, now: number, came: number | undefined): Promise<void> {
+    const { urls, downloads, playlists } = this.p
+    const tried = new Set<string>()
+    for (;;) {
+      const [due] = playlists.due(panelId, playlistId, downloads.downloaded(panelId), now, { look, came, except: tried })
+      if (due) {
+        tried.add(due.url)
+        await urls.fetch(panelId, [due])
+      } else if (!(await playlists.checkNext(panelId, playlistId, downloads.downloaded(panelId), look))) return
+    }
+  }
+
+  /** Waits for `work`, `fetch.waitMs` at most (it goes on after that): the panel is awake, waiting for its answer. Never throws: the panel is answered with what there is. */
+  private async within(panelId: string, work: Promise<unknown>): Promise<void> {
+    let stop: (() => void) | undefined
+    const waited = new Promise<void>((resolve) => (stop = this.p.clock.setTimeout(resolve, this.p.timings.fetch.waitMs)))
+    const done = work.catch((err: Error) => this.p.log(panelId, `looking for the next picture failed: ${err.message}`))
+    await Promise.race([done, waited])
+    stop?.()
   }
 
   /** What the app shows and does next; it asked, so it is awake. */
@@ -139,8 +173,8 @@ export class AppConversation {
     return toWire(decision, picture, { code: CODE_VERSION, pollS: timings.answer.pollS })
   }
 
-  /** What the app did: drew a picture, set its alarm, fell asleep, failed. */
-  report(panelId: string, report: Report, now = this.p.clock.now()): void {
+  /** What the app did: drew a picture, set its alarm, fell asleep, failed. A promise when there is more to do before its next question. */
+  report(panelId: string, report: Report, now = this.p.clock.now()): void | Promise<void> {
     const { log } = this.p
     const { event, known } = report
     const text = JSON.stringify(report.data).slice(0, logChars(event))
@@ -151,7 +185,7 @@ export class AppConversation {
     const runtime = this.p.states.runtime(panelId)
     if (known?.event === 'sleep' || known?.event === 'reboot') runtime.wentDown(now)
     else runtime.heard(now)
-    if (known) this.onReport(panelId, known, now)
+    if (known) return this.onReport(panelId, known, now)
   }
 
   /**
@@ -176,7 +210,7 @@ export class AppConversation {
   }
 
   /** What a report the server understands changes. */
-  private onReport(panelId: string, report: KnownReport, now: number): void {
+  private onReport(panelId: string, report: KnownReport, now: number): void | Promise<void> {
     const { states, activity } = this.p
     switch (report.event) {
       case 'sleep': {
@@ -211,7 +245,7 @@ export class AppConversation {
         this.learnClockDrift(panelId, report, now)
         return
       case 'key':
-        if (isNextKey(report)) this.nextPicture(panelId, now)
+        if (isNextKey(report)) return this.nextPicture(panelId, now)
         return
       default:
         report satisfies never
@@ -221,9 +255,10 @@ export class AppConversation {
   /**
    * The "next" button on the frame: while the panel shows a playlist, that
    * goes on to its next picture, which the app gets with the question it asks
-   * after the report. Any other picture stays.
+   * after the report. Any other picture stays. With filters on the playlist
+   * the pictures after this one are checked first.
    */
-  private nextPicture(panelId: string, now: number): void {
+  private nextPicture(panelId: string, now: number): void | Promise<void> {
     const { panels, states, screen, playlists, downloads, events, log } = this.p
     const panel = panels.get(panelId)
     const state = states.get(panelId)
@@ -232,8 +267,14 @@ export class AppConversation {
     const list = playlists.list()
     const id = current.from === 'entry' && current.entry.type === 'playlist' ? pickedPlaylist(list, current.entry.playlist) : null
     if (current.from !== 'entry' || id === null) return log(panelId, 'the next button: the panel shows no playlist, its picture stays')
-    if (!playlists.forward(panelId, id, downloads.downloaded(panelId), current.at, now)) return
-    events.emit({ type: 'playlistStepped', panelId, what: `the playlist ${list.find((p) => p.id === id)!.name} forward (the next button)` })
+    // The entry as it is in the scheduler: `current` has the playlist picture's options over its own.
+    const look = screen.lookOf(panel, state, state.scheduler.entries.find((e) => e.id === current.entry.id) ?? current.entry)
+    const forward = () => {
+      if (!playlists.forward(panelId, id, downloads.downloaded(panelId), current.at, now, look)) return log(panelId, 'the next button: no other picture to show, this one stays')
+      events.emit({ type: 'playlistStepped', panelId, what: `the playlist ${list.find((p) => p.id === id)!.name} forward (the next button)` })
+    }
+    if (!playlists.position(panelId, id).filters.length) return forward()
+    return this.within(panelId, playlists.checkNext(panelId, id, downloads.downloaded(panelId), look)).then(forward)
   }
 
   /**

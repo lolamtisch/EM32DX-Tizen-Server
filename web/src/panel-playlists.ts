@@ -3,7 +3,7 @@
  * the pictures to come, from where this panel is in the playlist, each with
  * when it comes.
  */
-import type { PanelWithStatus, Playlist, RenderOptions, SchedulerEntry } from './api'
+import { COMING_SHOWN, type PanelWithStatus, type Playlist, type RenderOptions, type SchedulerEntry } from './api'
 import { layered } from './render-options'
 import { inOrder, nextAt, whenOf } from './scheduler-entries'
 
@@ -18,9 +18,6 @@ export interface ComingPicture {
   /** Left out this time: those after it come earlier. */
   skipped: boolean
 }
-
-/** The most pictures to come of one playlist. */
-const MOST = 12
 
 /** The next `count` times (ms) any of the scheduler entries comes after `at`; fewer when they do not come that often. */
 export function nextTimes(entries: Pick<SchedulerEntry, 'type' | 'cron'>[], at: number, count: number): number[] {
@@ -51,9 +48,12 @@ export function panelPlaylists({ panel, status }: PanelWithStatus, playlists: Pl
     const mine = picks.filter((e) => e.playlist === id)
     /** The options under each picture's own: the scheduler entry's over the panel's. */
     const below = layered(panel.options, mine[0]!.options)
-    const { order, cursor } = position
+    const { order, cursor, filters } = position
+    /** Those the panel's filters reject are not shown: they do not come. */
+    const filtered = new Set(position.filtered)
     const entries = [...order.slice(cursor), ...order.slice(0, cursor)].flatMap((entryId) => list.entries.find((e) => e.id === entryId) ?? [])
-    const pictures = entries.slice(0, MOST).map((entry) => {
+    const passing = entries.filter((e) => !filtered.has(e.id))
+    const pictures = passing.slice(0, COMING_SHOWN).map((entry) => {
       // A url's picture is the panel's own download: another panel's may be a different one.
       const fileId = entry.type === 'url' ? status.urlPictures.find((u) => u.url === entry.url)?.fileId : entry.image
       return { entryId: entry.id, picture: fileId ? { fileId, options: layered(below, entry.options) } : null, skipped: position.skipped.includes(entry.id) }
@@ -72,7 +72,16 @@ export function panelPlaylists({ panel, status }: PanelWithStatus, playlists: Pl
         below,
         coming: pictures.map((p): ComingPicture => ({ ...p, when: p.skipped ? 'Skipped' : (times.shift() ?? 'Later') })),
         /** How many more pictures it has than `coming`. */
-        more: entries.length - pictures.length,
+        more: passing.length - pictures.length,
+        filters,
+        /** How many pictures the filters leave out, up to the last one of `coming`. */
+        filtered: entries.length - passing.length,
+        /** How many it has in all. */
+        size: entries.length,
+        /** It has pictures, but none passes the filters. */
+        noneMatch: entries.length > 0 && !passing.length,
+        /** The panel took a picture of it, which stays while none passes. */
+        taken: position.lastTakenAt !== null,
       },
     ]
   })

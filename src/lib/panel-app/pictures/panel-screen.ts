@@ -3,11 +3,11 @@ import type { Panel } from '../../panels/registry.js'
 import type { PictureLibrary } from './library.js'
 import { FILL_OPTIONS, type RenderOptions } from '../render/index.js'
 import { renderName, SCREEN, type ScreenSize, specOf } from './render-specs.js'
-import type { Scheduler, SchedulerEntry } from '../scheduler/model.js'
+import { MAX_AHEAD_MS, nextOccurrence, type Scheduler, type SchedulerEntry } from '../scheduler/model.js'
 import { pickedPlaylist } from '../playlist/model.js'
 import { type Current, evaluate, type Timeline } from '../scheduler/timeline.js'
 import type { Timings } from '../timings.js'
-import type { PlaylistRotation, PlaylistTake } from '../playlist/rotation.js'
+import type { PlaylistLook, PlaylistRotation, PlaylistTake } from '../playlist/rotation.js'
 import type { UrlPictureRepo } from '../store/url-picture-repo.js'
 
 /*
@@ -54,7 +54,7 @@ export class PanelScreen {
     const none = { picture: null, options: {}, take: null }
     const playlistOf = (entry: SchedulerEntry, at: number): { picture: string | null; options: RenderOptions; take: PlaylistTake | null } => {
       const id = pickOf(entry)
-      return (id !== null && this.playlistRotation.pictureFor(panel.id, id, at, downloads)) || none
+      return (id !== null && this.playlistRotation.pictureFor(panel.id, id, at, downloads, { size, layers: [panel.options, entry.options] })) || none
     }
     const timeline = evaluate({
       scheduler,
@@ -73,6 +73,17 @@ export class PanelScreen {
     return { timeline, showing: { image: imageOf(pick), options: shownAs(pick), from: pick.from, file: nameOf(pick) }, take }
   }
 
+  /** How the panel shows the pictures of a playlist a scheduler entry picks: what its filters go by. */
+  lookOf(panel: Panel, state: AppState, entry: Pick<SchedulerEntry, 'options'>): PlaylistLook {
+    return { size: this.size(panel, state), layers: [panel.options, entry.options] }
+  }
+
+  /** The same for a playlist: as the scheduler entry shows it that picks it and comes next; null when none does. */
+  playlistLook(panel: Panel, state: AppState, scheduler: Scheduler, playlistId: number, now: number): PlaylistLook | null {
+    const entries = scheduler.entries.filter((e) => e.type === 'playlist' && e.playlist === playlistId)
+    const entry = nextOccurrence({ ...scheduler, entries }, now, now + MAX_AHEAD_MS)?.entry ?? entries[0]
+    return entry ? this.lookOf(panel, state, entry) : null
+  }
 }
 
 /** The screen stands upright: turned by 90 or 270 degrees, or (rotation unknown) the app's page is taller than wide. */

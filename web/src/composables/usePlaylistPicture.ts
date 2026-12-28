@@ -1,5 +1,5 @@
 import { computed, ref, type Ref } from 'vue'
-import { api, type PanelWithStatus, type Playlist } from '../api'
+import { api, type FilterKey, type PanelWithStatus, type Playlist } from '../api'
 import { draftProblem, toDraft, type Draft } from '../scheduler-entries'
 import { panelsShowing } from './usePlaylistEditor'
 
@@ -13,7 +13,7 @@ interface OpenPicture {
  * One picture of a playlist edited from a panel's page, in the scheduler's
  * picture dialog (EntryModal), and saved alone. The playlist is shared, so it
  * changes on every panel showing it; what it
- * skips and its order are this panel's alone.
+ * skips, its order and its filters are this panel's alone.
  */
 export function usePlaylistPicture(
   panelId: () => string,
@@ -53,7 +53,10 @@ export function usePlaylistPicture(
   const skip = (playlistId: number, entryId: number, on: boolean) => run(() => api.skipPicture(panelId(), playlistId, entryId, on))
 
   /** This panel's order of a playlist: a new random one, or the playlist's own. */
-  const setRandom = (playlistId: number, random: boolean) => run(() => api.orderPlaylist(panelId(), playlistId, random))
+  const setRandom = (playlistId: number, random: boolean) => run(() => api.setPanelPlaylist(panelId(), playlistId, { random }))
 
-  return { open, problem, others, edit, save, skip, setRandom }
+  /** The filters this panel puts on a playlist: pictures that do not pass them are passed over. */
+  const setFilters = (playlistId: number, filters: FilterKey[]) => run(() => api.setPanelPlaylist(panelId(), playlistId, { filters }))
+
+  return { open, problem, others, edit, save, skip, setRandom, setFilters }
 }

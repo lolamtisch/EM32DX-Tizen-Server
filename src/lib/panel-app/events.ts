@@ -17,6 +17,8 @@ export type PanelEvent =
   | { type: 'playlistChanged'; what: string }
   /** The panel was moved by hand within a playlist (`what`: for the log); the rotation itself takes silently. */
   | { type: 'playlistStepped'; panelId: string; what: string }
+  /** Pictures the panel's playlists come to next were checked against its filters: the web UI may show others now. */
+  | { type: 'filtersChecked'; panelId: string }
   /** The now entry gave way to the next image entry: gone from the configured scheduler too. */
   | { type: 'nowEntryExpired'; panelId: string }
   /** A url entry's picture was downloaded and stored as the url's (the one before is no longer the url's). */

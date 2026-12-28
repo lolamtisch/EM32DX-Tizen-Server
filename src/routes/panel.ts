@@ -55,7 +55,7 @@ export function panelRoutes(ctx: Context) {
 
   // Sent as text/plain (a simple request from the file:// page): JSON with `event`.
   routes.post('/report', async (c) => {
-    ctx.conversation.report(c.get('panel').id, parseReport((await c.req.text()).slice(0, REPORT_BYTES)))
+    await ctx.conversation.report(c.get('panel').id, parseReport((await c.req.text()).slice(0, REPORT_BYTES)))
     return c.json({})
   })
 

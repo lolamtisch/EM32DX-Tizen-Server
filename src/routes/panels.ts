@@ -15,7 +15,7 @@ import {
   EntryInputSchema as EntryInput,
   SchedulerEntrySchema as SchedulerEntry,
   SchedulerInputSchema as SchedulerInput,
-  PlaylistOrderSchema as PlaylistOrder,
+  PanelPlaylistInputSchema as PanelPlaylistInput,
   PlaylistPositionSchema as PlaylistPosition,
   PlaylistSkipSchema as PlaylistSkip,
   PlaylistStepSchema as PlaylistStep,
@@ -186,15 +186,16 @@ const skipPicture = createRoute({
   responses: { 200: json(PlaylistPosition, 'Set: where the panel is now'), ...errors },
 })
 
-const orderPlaylist = createRoute({
-  method: 'post',
-  path: '/{id}/playlists/{playlistId}/order',
-  summary: 'Show a playlist in random order, or in its own',
+const setPlaylist = createRoute({
+  method: 'put',
+  path: '/{id}/playlists/{playlistId}',
+  summary: 'Set how the panel shows a playlist',
   description:
-    'The panel gets a random order of its own (a new one each time), which it keeps, also when the playlist changes. It stays at the picture ' +
-    'it shows and goes on from there. Other panels showing the playlist are not affected.',
+    'Its order on this panel, and the filters its pictures have to pass; what is left out stays as it is. Set to random, the panel gets a random order of ' +
+    'its own, which it keeps, also when the playlist changes. Pictures that do not pass all of the filters are passed over from the next one it takes on; ' +
+    'when none passes, it keeps the picture it took last. What it shows now stays, and other panels showing the playlist are not affected.',
   tags: playlistTags,
-  request: { params: PlaylistId, body: { required: true, content: { 'application/json': { schema: PlaylistOrder } } } },
+  request: { params: PlaylistId, body: { required: true, content: { 'application/json': { schema: PanelPlaylistInput } } } },
   responses: { 200: json(PlaylistPosition, 'Set: where the panel is now'), ...errors },
 })
 
@@ -327,24 +328,28 @@ export function panelsRoutes(ctx: Context) {
       ctx.schedulers.remove(c.var.panel.id, c.req.valid('param').entryId)
       return c.body(null, 204)
     })
-    .openapi(stepPlaylist, (c) => {
+    .openapi(stepPlaylist, async (c) => {
       const { playlistId } = c.req.valid('param')
       const { id } = c.var.panel
-      ctx.playlists.step(id, playlistId, c.req.valid('json').by)
-      return c.json(ctx.status.playlist(id, playlistId), 200)
+      const { by } = c.req.valid('json')
+      const look = ctx.screen.playlistLook(c.var.panel, ctx.states.get(id), ctx.schedulers.get(id), playlistId, ctx.clock.now())
+      ctx.playlists.step(id, playlistId, by, look ? await ctx.playlistRotation.leftOut(id, playlistId, by, ctx.downloads.downloaded(id), look) : undefined)
+      return c.json(ctx.status.playlist(c.var.panel, playlistId), 200)
     })
     .openapi(skipPicture, (c) => {
       const { playlistId } = c.req.valid('param')
       const { id } = c.var.panel
       const { entry, skip } = c.req.valid('json')
       ctx.playlists.skip(id, playlistId, entry, skip)
-      return c.json(ctx.status.playlist(id, playlistId), 200)
+      return c.json(ctx.status.playlist(c.var.panel, playlistId), 200)
     })
-    .openapi(orderPlaylist, (c) => {
+    .openapi(setPlaylist, (c) => {
       const { playlistId } = c.req.valid('param')
       const { id } = c.var.panel
-      ctx.playlists.setRandom(id, playlistId, c.req.valid('json').random)
-      return c.json(ctx.status.playlist(id, playlistId), 200)
+      const { random, filters } = c.req.valid('json')
+      if (random !== undefined) ctx.playlists.setRandom(id, playlistId, random)
+      if (filters !== undefined) ctx.playlists.setFilters(id, playlistId, filters)
+      return c.json(ctx.status.playlist(c.var.panel, playlistId), 200)
     })
     .openapi(events, (c) => c.json(ctx.panelLog.latest(c.var.panel.id, c.req.valid('query').limit), 200))
     .openapi(previewStored, async (c) => {

@@ -3,6 +3,7 @@ import { check, index, integer, primaryKey, real, sqliteTable, text, uniqueIndex
 import type { Activity, Reading, Run } from './panel-app/battery/model.js'
 import type { Rotation } from './rotation.js'
 import type { RenderOptions } from './panel-app/render/index.js'
+import type { FilterKey } from './panel-app/filters/model.js'
 import { ENTRY_TYPES, type Scheduler, STANDBY } from './panel-app/scheduler/model.js'
 import { ORIENTATIONS, PLAYLIST_TYPES } from './panel-app/playlist/model.js'
 
@@ -190,6 +191,8 @@ export const playlistCursors = sqliteTable(
     skipped: text('skipped', { mode: 'json' }).$type<number[]>().notNull().default([]),
     /** The random order the panel shows it in (panelOrder; cursor is a position in it); null: the playlist's own. */
     seed: integer('seed'),
+    /** The filters a picture of it has to pass on this panel, all of them (panel-app/filters/). */
+    filters: text('filters', { mode: 'json' }).$type<FilterKey[]>().notNull().default([]),
   },
   (t) => [primaryKey({ columns: [t.panelId, t.playlistId] })],
 )

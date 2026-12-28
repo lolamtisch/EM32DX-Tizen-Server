@@ -26,6 +26,8 @@ import type {
 } from '../../src/lib/api-schemas'
 // Plain constants and functions, no Node: shared with the server as they are.
 import { COLOUR_LABELS, MARGIN_MM } from '../../src/lib/panel-app/render/mat-board'
+import type { FilterKey } from '../../src/lib/panel-app/filters/model'
+export { COMING_SHOWN, FILTER_INFO, FILTER_KEYS, type FilterKey } from '../../src/lib/panel-app/filters/model'
 export { LIFT_GONE, liftForLux } from '../../src/lib/panel-app/render/room-light'
 
 export type Rotation = NonNullable<Panel['rotation']>
@@ -133,8 +135,8 @@ export const api = {
   removePlaylist: (playlistId: number) => request<void>('DELETE', `/api/playlists/${playlistId}`),
   /** An entry left out the next time the panel comes to it (or not after all); other panels are not affected. */
   skipPicture: (id: string, playlistId: number, entry: number, skip: boolean) => request<PlaylistPosition>('POST', `/api/panels/${id}/playlists/${playlistId}/skip`, { entry, skip }),
-  /** The panel's own order of a playlist: a new random one, or the playlist's; other panels are not affected. */
-  orderPlaylist: (id: string, playlistId: number, random: boolean) => request<PlaylistPosition>('POST', `/api/panels/${id}/playlists/${playlistId}/order`, { random }),
+  /** How the panel shows a playlist: in a random order or the playlist's, and the filters its pictures have to pass; what is left out stays. Other panels are not affected. */
+  setPanelPlaylist: (id: string, playlistId: number, input: { random?: boolean; filters?: FilterKey[] }) => request<PlaylistPosition>('PUT', `/api/panels/${id}/playlists/${playlistId}`, input),
   events: (id: string) => request<LogEntry[]>('GET', `/api/panels/${id}/events?limit=30`),
   /** A new picture as the screen would show it, not stored: a JPEG. For no panel in particular (null), on a screen of `portrait`. */
   previewOf: async (id: string | null, file: File, options: RenderOptions, width: number, target: PreviewTarget = 'view', portrait = false) => {

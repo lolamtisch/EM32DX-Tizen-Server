@@ -21,7 +21,7 @@ import type { Timings } from '../timings.js'
  */
 
 /** Looking back for the latest entry that came: a yearly entry still counts. */
-const LOOK_BACK_MS = 366 * 86_400_000
+export const LOOK_BACK_MS = 366 * 86_400_000
 
 /** A url's last download: the picture, and the time of the entry it was downloaded for. */
 export interface Download {

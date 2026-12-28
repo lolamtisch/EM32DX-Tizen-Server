@@ -4,6 +4,7 @@ import { ROTATIONS, SETTABLE_ROTATIONS } from './rotation.js'
 import { isCron } from './panel-app/scheduler/cron.js'
 import { entryOptionsSchema, panelOptionsSchema, requestOptionsSchema } from './panel-app/render/index.js'
 import { ENTRY_TYPES, MAX_ENTRIES, STANDBY } from './panel-app/scheduler/model.js'
+import { COMING_SHOWN, FILTER_INFO, FILTER_KEYS } from './panel-app/filters/model.js'
 import { MAX_PLAYLIST_NAME, ORIENTATIONS, PLAYLIST_TYPES } from './panel-app/playlist/model.js'
 import { certificates, panelPackages, panels, panelState, schedulerEntries, schedulerImages, urlPictures } from './schema.js'
 
@@ -213,11 +214,15 @@ export const PlaylistPositionSchema = z
       .number()
       .int()
       .nullable()
-      .openapi({ description: 'The entry the panel shows of it (its index in order): the one taken last, or the cursor\u2019s when none was taken since it was moved by hand; null when empty' }),
+      .openapi({ description: 'The entry the panel shows of it (its index in order): the one taken last, or the cursor\u2019s when none was taken since it was moved by hand; null when empty, or when none was taken and none passes the filters' }),
     cursor: z.number().int().openapi({ description: 'Where the panel goes on when a playlist entry of its scheduler that shows it comes around: at the first entry from this position in order that is not skipped (next)' }),
     skipped: z.array(z.number().int()).openapi({ description: 'The entries (ids) left out the next time the panel comes to them' }),
+    filters: z.array(z.enum(FILTER_KEYS)).openapi({ description: 'The filters its pictures have to pass on this panel (all of them); the others are passed over' }),
+    filtered: z.array(z.number().int()).openapi({
+      description: `The entries (ids) the filters reject, from the cursor on until ${COMING_SHOWN} others are found; all entries when none passes. Pictures not checked yet are not among them: the status is sent again once they are`,
+    }),
     lastTakenAt: z.string().nullable().openapi({ description: 'When the panel last took a picture of it; null for none' }),
-    next: PlaylistEntrySchema.nullable().openapi({ description: 'The entry the panel takes next; null when empty' }),
+    next: PlaylistEntrySchema.nullable().openapi({ description: 'The entry the panel takes next; null when empty, or when no picture passes the filters' }),
   })
   .openapi('PlaylistPosition')
 
@@ -480,10 +485,17 @@ export const PlaylistSkipSchema = z
   })
   .openapi('PlaylistSkip')
 
-/** The order a panel shows a playlist in. */
-export const PlaylistOrderSchema = z
-  .object({ random: z.boolean().openapi({ description: 'true: a new random order, false: the playlist\u2019s own' }) })
-  .openapi('PlaylistOrder')
+/** How one panel shows a playlist: its order there, and the filters its pictures have to pass. What is left out stays as it is. */
+export const PanelPlaylistInputSchema = z
+  .object({
+    random: z.boolean().optional().openapi({ description: 'true: a random order of the panel\u2019s own, which it keeps until this is set to false: the playlist\u2019s order' }),
+    filters: z
+      .array(z.enum(FILTER_KEYS))
+      .optional()
+      .openapi({ description: `A picture has to pass all of them; none: every picture is shown. ${FILTER_KEYS.map((f) => `${f}: ${FILTER_INFO[f].description}`).join('; ')}`, example: ['fills'] }),
+  })
+  .refine((p) => p.random !== undefined || p.filters !== undefined, 'nothing to set: give random, filters or both')
+  .openapi('PanelPlaylistInput')
 
 /** A new, empty playlist; add its entries right after (POST /api/playlists/{playlistId}/entries). */
 export const PlaylistCreateSchema = z

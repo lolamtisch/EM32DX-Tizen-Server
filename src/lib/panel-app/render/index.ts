@@ -69,6 +69,15 @@ export async function render(source: Uint8Array, target: Target, size: { width: 
   return r.jpeg
 }
 
+/** How the picture is laid out with `values`, as render() does it, without rendering it: what `auto` picks, once its border is off. */
+export async function layoutOf(source: Uint8Array, size: { width: number; height: number }, values: RenderValues): Promise<'fill' | 'mat'> {
+  const { type } = values.layout
+  if (type !== 'auto') return type
+  const r = newRender(source, 'panel', size.width, size.height)
+  if (runs(border, 'panel', values)) await border.apply(r, values.border)
+  return autoPick(r, values.layout)
+}
+
 /** The values for `target`: the defaults with `layers` over them, in order. */
 export const resolveValues = (target: Target, ...layers: RenderOverrides[]): RenderValues => resolve(PIPELINE, target, ...layers)
 

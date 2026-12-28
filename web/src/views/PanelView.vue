@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { describeOptions, isPortrait, LIFT_GONE, ROTATION_LABELS, SETTABLE_ROTATIONS, type SchedulerEntry, type SettableRotation, when } from '../api'
+import { describeOptions, FILTER_INFO, FILTER_KEYS, type FilterKey, isPortrait, LIFT_GONE, ROTATION_LABELS, SETTABLE_ROTATIONS, type SchedulerEntry, type SettableRotation, when } from '../api'
 import BatteryCard from '../components/brutalist/BatteryCard.vue'
 import Button from '../components/brutalist/Button.vue'
 import UploadButton from '../components/brutalist/UploadButton.vue'
@@ -50,6 +50,12 @@ const picture = usePlaylistPicture(() => props.id, panels, playlists, run)
 usePanelDialogs(() => props.id, data, { editing, form, edit }, schedule, picture)
 /** The playlists its schedule shows, with the pictures to come on this panel. */
 const shownPlaylists = computed(() => (data.value ? panelPlaylists(data.value, playlists.value, schedule.minute.value) : []))
+/** A filter put on a playlist on this panel, or taken off; the box follows the panel, also when that failed. */
+async function toggleFilter(list: { id: number; filters: FilterKey[] }, key: FilterKey, e: Event) {
+  const input = e.target as HTMLInputElement
+  const others = list.filters.filter((f) => f !== key)
+  if (!(await picture.setFilters(list.id, input.checked ? [...others, key] : others))) input.checked = list.filters.includes(key)
+}
 /** Under a row's time: its days, and the playlist it shows. */
 function subOf(entry: SchedulerEntry) {
   const { sub } = whenOf(entry)
@@ -248,8 +254,14 @@ function upload(e: Event) {
             <div class="playing__head">
               <RouterLink class="playing__name" :to="{ name: 'playlist', params: { playlistId: String(list.id) } }" title="Edit the playlist">{{ list.name }}</RouterLink>
               <Hint>{{ list.times }}</Hint>
+              <span v-if="list.size > 1 || list.filters.length" class="playing__filters" role="group" aria-label="Filters on this panel">
+                <label v-for="key in FILTER_KEYS" :key="key" class="playing__filter" :title="`${FILTER_INFO[key].description} (on this panel)`">
+                  <input type="checkbox" :checked="list.filters.includes(key)" :disabled="busy" @change="toggleFilter(list, key, $event)" />
+                  {{ FILTER_INFO[key].label }}
+                </label>
+              </span>
               <select
-                v-if="list.coming.length > 1"
+                v-if="list.size > 1"
                 class="playing__order"
                 aria-label="Order on this panel"
                 title="Order on this panel"
@@ -272,7 +284,11 @@ function upload(e: Event) {
               @edit="picture.edit"
               @skip="(entryId, on) => picture.skip(list.id, entryId, on)"
             />
+            <p v-else-if="list.noneMatch" class="playing__empty" role="status">
+              No picture in this playlist passes the filter. {{ list.taken ? 'The panel keeps the last one it took from it.' : 'The panel shows none of it.' }}
+            </p>
             <p v-else class="playing__empty">No pictures yet: click the name to add some.</p>
+            <Hint v-if="list.filtered && !list.noneMatch">{{ list.filtered }} filtered out</Hint>
           </section>
         </Card>
 
@@ -447,6 +463,26 @@ function upload(e: Event) {
   text-transform: uppercase;
   color: inherit;
   overflow-wrap: anywhere;
+}
+
+.playing__filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: $space-1 $space-3;
+  margin-left: auto;
+
+  & + .playing__order {
+    margin-left: 0;
+  }
+}
+
+.playing__filter {
+  display: inline-flex;
+  align-items: center;
+  gap: $space-1;
+  font-size: $fs-micro;
+  font-weight: 700;
+  cursor: pointer;
 }
 
 .playing__order {

@@ -1,6 +1,7 @@
 import { randomInt } from 'node:crypto'
 import { InvalidInput, NoSuchEntry } from '../errors.js'
 import type { PanelEvents } from '../events.js'
+import { FILTER_KEYS, type FilterKey } from '../filters/model.js'
 import { checkUrl, intake, optionsOf, type PictureChange } from '../pictures/source.js'
 import type { NewPicture, PictureLibrary } from '../pictures/library.js'
 import { activePosition, MAX_PLAYLIST_NAME, type Orientation, type Playlist, type PlaylistEntry } from './model.js'
@@ -101,14 +102,18 @@ export class PlaylistEditor {
    * The panel moved one picture forward (1) or back (-1) in the playlist from
    * the one it shows now, wrapping around: it shows that one from its next
    * question, and goes on from there. Other panels stay where they are; an
-   * empty playlist has nowhere to go.
+   * empty playlist has nowhere to go. The entries `leftOut` (their ids: those
+   * the panel's filters reject, PlaylistRotation.leftOut) are passed over.
    */
-  step(panelId: string, playlistId: number, by: -1 | 1): void {
+  step(panelId: string, playlistId: number, by: -1 | 1, leftOut: ReadonlySet<number> = new Set()): void {
     const playlist = this.get(playlistId)
     const ids = this.repo.entries(playlistId, panelId).map((e) => e.id)
-    const active = activePosition(this.repo.cursor(panelId, playlistId), ids)
+    const at = this.repo.cursor(panelId, playlistId)
+    const active = activePosition({ ...at, skipped: [...at.skipped, ...leftOut] }, ids)
     if (active === null) return
-    const position = (active + by + ids.length) % ids.length
+    let position = (active + by + ids.length) % ids.length
+    for (let i = 1; i < ids.length && leftOut.has(ids[position]!); i++) position = (position + by + ids.length) % ids.length
+    if (leftOut.has(ids[position]!)) return
     this.repo.showFrom(panelId, playlistId, position)
     this.events.emit({ type: 'playlistStepped', panelId, what: `the playlist ${playlist.name} ${by > 0 ? 'forward' : 'back'} to picture ${position + 1}` })
   }
@@ -131,14 +136,26 @@ export class PlaylistEditor {
   }
 
   /**
-   * The panel shows the playlist in a random order of its own, a new one each
-   * time this is set, or in the playlist's order. It stays at the picture it
-   * shows and goes on from there; other panels are not affected.
+   * The panel shows the playlist in a random order of its own, or in the
+   * playlist's order. A random order it has already stays. The panel stays at
+   * the picture it shows and goes on from there; other panels are not affected.
    */
   setRandom(panelId: string, playlistId: number, random: boolean): void {
     const playlist = this.get(playlistId)
+    if ((this.repo.cursor(panelId, playlistId).seed !== null) === random) return
     this.repo.setOrder(panelId, playlistId, random ? randomInt(2 ** 31) : null)
     this.events.emit({ type: 'playlistStepped', panelId, what: `the playlist ${playlist.name} in ${random ? 'a random' : 'its own'} order` })
+  }
+
+  /**
+   * The filters the playlist's pictures have to pass on the panel: those that
+   * do not are passed over from its next take on. What it shows now stays,
+   * and other panels are not affected.
+   */
+  setFilters(panelId: string, playlistId: number, filters: readonly FilterKey[]): void {
+    const playlist = this.get(playlistId)
+    this.repo.setFilters(panelId, playlistId, FILTER_KEYS.filter((f) => filters.includes(f)))
+    this.events.emit({ type: 'playlistStepped', panelId, what: `the playlist ${playlist.name} ${filters.length ? `filtered (${filters.join(', ')})` : 'without filters'}` })
   }
 
   /**

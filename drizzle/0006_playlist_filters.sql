@@ -1,0 +1,1 @@
+ALTER TABLE `playlist_cursors` ADD `filters` text DEFAULT '[]' NOT NULL;

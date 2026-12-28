@@ -1,9 +1,12 @@
 import type { Clock } from '../../clock.js'
+import type { FilterChecks } from '../filters/checks.js'
+import { COMING_SHOWN, type FilterKey } from '../filters/model.js'
+import type { RenderSpec, ScreenSize } from '../pictures/render-specs.js'
 import type { RenderOptions } from '../render/index.js'
 import type { Downloads } from '../scheduler/timeline.js'
 import type { PlaylistRepo } from '../store/playlist-repo.js'
 import type { PictureLibrary } from '../pictures/library.js'
-import { activePosition, playlistNext, type Playlist, type PlaylistCursor, type PlaylistEntry } from './model.js'
+import { activePosition, nextPosition, type Playlist, type PlaylistCursor, type PlaylistEntry } from './model.js'
 
 /*
  * A playlist as a panel shows it, from where that panel is in it (its cursor:
@@ -14,13 +17,28 @@ import { activePosition, playlistNext, type Playlist, type PlaylistCursor, type 
  * where it left off. The url pictures it needs are dueDownloads' sibling:
  * `due` lists the one the next take will need, so the panel app fetches it
  * before answering.
+ *
+ * The filters a panel has on a playlist go by how a picture looks there (a
+ * PlaylistLook, given by who asks; without one nothing is filtered). A
+ * picture they reject is passed over. Everything here but the check… methods
+ * goes by the verdicts there are, and takes a picture not checked yet for one
+ * that passes, so what matters is checked ahead: the next picture before the
+ * panel's question is answered (AppConversation.fetchDue), and those the web
+ * UI shows once its status asks for them (PanelStatus).
  */
+
+/** How a panel shows a playlist's pictures: its screen, and the options under a picture's own (the panel's, the scheduler entry's). */
+export interface PlaylistLook {
+  size: ScreenSize
+  layers: RenderOptions[]
+}
 
 export class PlaylistRotation {
   constructor(
     private readonly repo: PlaylistRepo,
     private readonly pictures: PictureLibrary,
     private readonly clock: Clock,
+    private readonly checks: FilterChecks,
   ) {}
 
   /** The playlists, oldest first (what the screen resolves a playlist entry's pick to). */
@@ -28,11 +46,23 @@ export class PlaylistRotation {
     return this.repo.list()
   }
 
-  /** Where the panel is in a playlist: the order it shows the entries in (their ids), its cursor and the entry it shows (positions in it; null when empty). */
-  position(panelId: string, playlistId: number): Omit<Required<PlaylistCursor>, 'seed'> & { random: boolean; order: number[]; active: number | null } {
+  /**
+   * Where the panel is in a playlist: the order it shows the entries in
+   * (their ids), its cursor and the entry it shows (positions in it; null
+   * when empty, or when its filters let none through). `filtered`: the
+   * entries (ids) its filters reject, as far as the web UI shows it.
+   */
+  position(
+    panelId: string,
+    playlistId: number,
+    downloads: Downloads = new Map(),
+    look: PlaylistLook | null = null,
+  ): Omit<Required<PlaylistCursor>, 'seed'> & { random: boolean; order: number[]; active: number | null; filtered: number[] } {
     const { seed, ...at } = this.repo.cursor(panelId, playlistId)
     const order = this.repo.entries(playlistId, panelId).map((e) => e.id)
-    return { ...at, random: seed !== null, order, active: activePosition(at, order) }
+    const { filtered } = this.coming(panelId, playlistId, downloads, look)
+    const none = at.lastTakenAt === null && filtered.length === order.length
+    return { ...at, random: seed !== null, order, active: none ? null : activePosition({ ...at, skipped: [...at.skipped, ...filtered] }, order), filtered }
   }
 
   /** The picture an entry brings right now: a stored one (image), or the url's last download; null when there is none. */
@@ -57,11 +87,11 @@ export class PlaylistRotation {
     return picture === null ? null : { picture, options: entry.options }
   }
 
-  /** The entry the panel takes next, with the picture it brings right now (what the web UI shows of a playlist entry); null when empty. */
-  upcoming(panelId: string, playlistId: number, downloads: Downloads): (PlaylistEntry & { picture: string | null }) | null {
-    const { cursor, skipped } = this.repo.cursor(panelId, playlistId)
-    const next = playlistNext(this.repo.entries(playlistId, panelId), cursor, skipped)
-    return next && { ...next.entry, picture: this.pictureOf(panelId, next.entry, downloads) }
+  /** The entry the panel takes next, with the picture it brings right now (what the web UI shows of a playlist entry); null when empty, or when its filters let none through. */
+  upcoming(panelId: string, playlistId: number, downloads: Downloads, look: PlaylistLook | null = null): (PlaylistEntry & { picture: string | null }) | null {
+    const verdict = this.verdicts(panelId, playlistId, downloads, look)
+    const next = this.ahead(panelId, playlistId).find(({ entry }) => verdict(entry) !== false)
+    return next ? { ...next.entry, picture: this.pictureOf(panelId, next.entry, downloads) } : null
   }
 
   /**
@@ -74,15 +104,33 @@ export class PlaylistRotation {
    * take was not shown yet — so once per time around, ahead of the take
    * (AppConversation.fetchDue runs before every answer). A download that
    * failed leaves the entry without a picture: next() skips it.
+   *
+   * With filters, the entries they reject are gone past to the first that may
+   * be shown; a url whose picture is rejected may bring a better one, so it
+   * is downloaded again for each occurrence of the scheduler entry (`came`:
+   * its latest). `except`: urls tried already.
    */
-  due(panelId: string, playlistId: number, downloads: Downloads, now: number): { url: string; forAt: number }[] {
-    const { cursor, lastTakenAt, skipped } = this.repo.cursor(panelId, playlistId)
-    const next = playlistNext(this.repo.entries(playlistId, panelId), cursor, skipped)
-    if (!next || next.entry.type !== 'url' || !next.entry.url) return []
-    const url = next.entry.url
-    const have = downloads.get(url)
-    if (!have) return [{ url, forAt: now }]
-    if (lastTakenAt && have.forAt < Date.parse(lastTakenAt)) return [{ url, forAt: now }]
+  due(
+    panelId: string,
+    playlistId: number,
+    downloads: Downloads,
+    now: number,
+    { look = null, came = -Infinity, except }: { look?: PlaylistLook | null; came?: number; except?: ReadonlySet<string> } = {},
+  ): { url: string; forAt: number }[] {
+    const { lastTakenAt, filters } = this.repo.cursor(panelId, playlistId)
+    const filtering = look !== null && filters.length > 0
+    const verdict = this.verdicts(panelId, playlistId, downloads, look)
+    for (const { entry } of this.ahead(panelId, playlistId)) {
+      const rejected = verdict(entry) === false
+      const { url } = entry
+      if (entry.type === 'url' && url && !except?.has(url)) {
+        const have = downloads.get(url)
+        const old = !have || (lastTakenAt !== null && have.forAt < Date.parse(lastTakenAt)) || (rejected && have.forAt < came)
+        // In the early window the occurrence is still to come: the download is for that one.
+        if (old) return [{ url, forAt: filtering ? Math.max(now, came) : now }]
+      }
+      if (!filtering || (!rejected && this.pictureOf(panelId, entry, downloads) !== null)) return []
+    }
     return []
   }
 
@@ -93,15 +141,17 @@ export class PlaylistRotation {
    * the one taken last (peek). What the timeline shows for the entry
    * (scheduler/timeline.ts), so it compares and names the picture the panel
    * will get. `take`: what store() keeps when the panel's question shows it
-   * (null when the occurrence was taken already).
+   * (null when the occurrence was taken already). When the panel's filters let
+   * no picture through, the one taken last stays, and nothing is taken.
    */
-  pictureFor(panelId: string, playlistId: number, at: number, downloads: Downloads): { picture: string; options: RenderOptions; take: PlaylistTake | null } | null {
-    if (taken(this.repo.cursor(panelId, playlistId), at)) {
-      const shown = this.peek(panelId, playlistId, downloads)
+  pictureFor(panelId: string, playlistId: number, at: number, downloads: Downloads, look: PlaylistLook | null = null): { picture: string; options: RenderOptions; take: PlaylistTake | null } | null {
+    const cursor = this.repo.cursor(panelId, playlistId)
+    const next = taken(cursor, at) ? null : this.next(panelId, playlistId, downloads, look)
+    if (!next) {
+      const shown = cursor.lastTakenAt === null ? null : this.peek(panelId, playlistId, downloads)
       return shown && { ...shown, take: null }
     }
-    const next = this.next(panelId, playlistId, downloads)
-    return next && { picture: next.picture, options: next.entry.options, take: { panelId, playlistId, at, cursor: next.cursor } }
+    return { picture: next.picture, options: next.entry.options, take: { panelId, playlistId, at, cursor: next.cursor } }
   }
 
   /**
@@ -122,8 +172,8 @@ export class PlaylistRotation {
    * and store in one): the picture, or null when the playlist has no picture
    * at all or that occurrence was taken already.
    */
-  take(panelId: string, playlistId: number, downloads: Downloads, at = this.clock.now()): { entry: PlaylistEntry; picture: string } | null {
-    const next = this.next(panelId, playlistId, downloads)
+  take(panelId: string, playlistId: number, downloads: Downloads, at = this.clock.now(), look: PlaylistLook | null = null): { entry: PlaylistEntry; picture: string } | null {
+    const next = this.next(panelId, playlistId, downloads, look)
     if (!next || !this.store({ panelId, playlistId, at, cursor: next.cursor })) return null
     return { entry: next.entry, picture: next.picture }
   }
@@ -133,12 +183,123 @@ export class PlaylistRotation {
    * the one the occurrence at `shownAt` brought: that one counts as taken, so
    * the playlist moves on again when its entry next comes around, not before
    * (`shownAt` may be a little ahead: the early window, scheduler/timeline.ts).
-   * False when the playlist has no picture.
+   * False when the playlist has no picture, or none that passes the filters.
    */
-  forward(panelId: string, playlistId: number, downloads: Downloads, shownAt: number, now = this.clock.now()): boolean {
-    const next = this.next(panelId, playlistId, downloads)
+  forward(panelId: string, playlistId: number, downloads: Downloads, shownAt: number, now = this.clock.now(), look: PlaylistLook | null = null): boolean {
+    const next = this.next(panelId, playlistId, downloads, look)
     if (next) this.repo.advance(panelId, playlistId, next.cursor, Math.max(shownAt, now))
     return next !== null
+  }
+
+  /**
+   * Checks the pictures the next take may give against the panel's filters,
+   * one after another, until one passes. False: there was nothing to check.
+   */
+  checkNext(panelId: string, playlistId: number, downloads: Downloads, look: PlaylistLook): Promise<boolean> {
+    return this.check(panelId, playlistId, look, () => {
+      const verdict = this.verdicts(panelId, playlistId, downloads, look)
+      for (const { entry } of this.ahead(panelId, playlistId)) {
+        const picture = this.pictureOf(panelId, entry, downloads)
+        if (picture === null || verdict(entry) === false) continue
+        return verdict(entry) === undefined ? { entry, picture } : null
+      }
+      return null
+    })
+  }
+
+  /** Whether the pictures the web UI shows of the playlist are all checked (checkComing). */
+  comingChecked(panelId: string, playlistId: number, downloads: Downloads, look: PlaylistLook): boolean {
+    return this.coming(panelId, playlistId, downloads, look).unchecked === null
+  }
+
+  /** Checks the pictures the web UI shows of the playlist, until it has enough that pass. */
+  async checkComing(panelId: string, playlistId: number, downloads: Downloads, look: PlaylistLook): Promise<void> {
+    await this.check(panelId, playlistId, look, () => this.coming(panelId, playlistId, downloads, look).unchecked)
+  }
+
+  /**
+   * The entries (ids) the panel's filters reject on its way from the one it
+   * shows to the one before (-1) or after (1) it, checked now: what a step by
+   * hand passes over (PlaylistEditor.step).
+   */
+  async leftOut(panelId: string, playlistId: number, by: -1 | 1, downloads: Downloads, look: PlaylistLook): Promise<Set<number>> {
+    const out = new Set<number>()
+    const at = this.repo.cursor(panelId, playlistId)
+    const entries = this.repo.entries(playlistId, panelId)
+    if (!at.filters.length || !entries.length) return out
+    /** The first position from `from` on, `step` by `step`, whose picture passes. */
+    const find = async (from: number, step: -1 | 1): Promise<number | null> => {
+      for (let i = 0; i < entries.length; i++) {
+        const position = (from + step * i + entries.length * 2) % entries.length
+        const entry = entries[position]!
+        const picture = this.pictureOf(panelId, entry, downloads)
+        if (picture === null) return position
+        const spec = specOf(entry, picture, look)
+        await this.checks.check(panelId, at.filters, spec)
+        if (this.checks.verdict(at.filters, spec) !== false) return position
+        out.add(entry.id)
+      }
+      return null
+    }
+    // With nothing taken the panel shows the first that passes, else the one it took.
+    const ids = entries.map((e) => e.id)
+    const from = at.lastTakenAt === null ? await find(nextPosition(ids, at.cursor, at.skipped), 1) : activePosition(at, ids)
+    if (from !== null) await find((from + by + entries.length) % entries.length, by)
+    return out
+  }
+
+  /** Checks what `unchecked` gives, until it gives nothing more; whether there was any. */
+  private async check(panelId: string, playlistId: number, look: PlaylistLook, unchecked: () => Picked | null): Promise<boolean> {
+    let any = false
+    for (let pick = unchecked(); pick; pick = unchecked()) {
+      any = true
+      await this.checks.check(panelId, this.repo.cursor(panelId, playlistId).filters, specOf(pick.entry, pick.picture, look))
+    }
+    return any
+  }
+
+  /** Whether an entry's picture passes the panel's filters: undefined while it is not checked; true without filters, or without a picture. */
+  private verdicts(panelId: string, playlistId: number, downloads: Downloads, look: PlaylistLook | null): (entry: PlaylistEntry) => boolean | undefined {
+    const filters: FilterKey[] = look ? this.repo.cursor(panelId, playlistId).filters : []
+    if (!look || !filters.length) return () => true
+    return (entry) => {
+      const picture = this.pictureOf(panelId, entry, downloads)
+      return picture === null || this.checks.verdict(filters, specOf(entry, picture, look))
+    }
+  }
+
+  /**
+   * The playlist as the web UI shows it from the cursor on, up to
+   * COMING_SHOWN pictures: the entries the filters reject on the way there,
+   * and the first one not checked yet.
+   */
+  private coming(panelId: string, playlistId: number, downloads: Downloads, look: PlaylistLook | null): { filtered: number[]; unchecked: Picked | null } {
+    const filtered: number[] = []
+    let unchecked: Picked | null = null
+    if (!look || !this.repo.cursor(panelId, playlistId).filters.length) return { filtered, unchecked }
+    const { cursor } = this.repo.cursor(panelId, playlistId)
+    const entries = this.repo.entries(playlistId, panelId)
+    const verdict = this.verdicts(panelId, playlistId, downloads, look)
+    for (let i = 0, shown = 0; i < entries.length && shown < COMING_SHOWN; i++) {
+      const entry = entries[(cursor + i) % entries.length]!
+      const passes = verdict(entry)
+      if (passes === false) filtered.push(entry.id)
+      else shown++
+      if (passes === undefined) unchecked ??= { entry, picture: this.pictureOf(panelId, entry, downloads)! }
+    }
+    return { filtered, unchecked }
+  }
+
+  /** The entries in the order the next take tries them: from the cursor on (wrapping around), those skipped by hand after all others. */
+  private ahead(panelId: string, playlistId: number): { entry: PlaylistEntry; position: number }[] {
+    const { cursor, skipped } = this.repo.cursor(panelId, playlistId)
+    const entries = this.repo.entries(playlistId, panelId)
+    const all = entries.map((_, i) => {
+      const position = (cursor + i) % entries.length
+      return { entry: entries[position]!, position }
+    })
+    const isSkipped = ({ entry }: { entry: PlaylistEntry }) => skipped.includes(entry.id)
+    return [...all.filter((e) => !isSkipped(e)), ...all.filter(isSkipped)]
   }
 
   /**
@@ -146,20 +307,28 @@ export class PlaylistRotation {
    * entry at the cursor, or the first after it with a picture — an entry
    * whose picture is gone (a stored one deleted, a url not downloaded) is
    * passed over, and its place comes around again. Those skipped by hand are
-   * left out, unless no other has a picture.
+   * left out, unless no other has a picture; those the panel's filters reject
+   * always are.
    */
-  private next(panelId: string, playlistId: number, downloads: Downloads, leaveOut = true): { entry: PlaylistEntry; picture: string; cursor: number } | null {
-    const { cursor, skipped } = this.repo.cursor(panelId, playlistId)
-    const entries = this.repo.entries(playlistId, panelId)
-    for (let i = 0; i < entries.length; i++) {
-      const position = (cursor + i) % entries.length
-      if (leaveOut && skipped.includes(entries[position]!.id)) continue
-      const picture = this.pictureOf(panelId, entries[position]!, downloads)
-      if (picture !== null) return { entry: entries[position]!, picture, cursor: (position + 1) % entries.length }
+  private next(panelId: string, playlistId: number, downloads: Downloads, look: PlaylistLook | null): (Picked & { cursor: number }) | null {
+    const entries = this.ahead(panelId, playlistId)
+    const verdict = this.verdicts(panelId, playlistId, downloads, look)
+    for (const { entry, position } of entries) {
+      const picture = this.pictureOf(panelId, entry, downloads)
+      if (picture !== null && verdict(entry) !== false) return { entry, picture, cursor: (position + 1) % entries.length }
     }
-    return leaveOut && skipped.length ? this.next(panelId, playlistId, downloads, false) : null
+    return null
   }
 }
+
+/** An entry and the picture it brings right now. */
+interface Picked {
+  entry: PlaylistEntry
+  picture: string
+}
+
+/** An entry's picture as the panel shows it: what the filters go by. */
+const specOf = (entry: PlaylistEntry, picture: string, look: PlaylistLook): RenderSpec => ({ fileId: picture, size: look.size, layers: [...look.layers, entry.options] })
 
 /** A panel's move in a playlist, for one occurrence of a playlist entry: where its cursor goes. */
 export interface PlaylistTake {

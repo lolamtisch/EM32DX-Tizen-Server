@@ -43,6 +43,13 @@
       "when": 1798330351610,
       "tag": "0005_playlist_seed",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1798472975990,
+      "tag": "0006_playlist_filters",
+      "breakpoints": true
     }
   ]
 }

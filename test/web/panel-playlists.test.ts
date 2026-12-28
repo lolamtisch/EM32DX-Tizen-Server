@@ -6,7 +6,7 @@ const image = (id: number) => ({ id, type: 'image' as const, image: `picture-${i
 const url = { id: 9, type: 'url' as const, image: null, url: 'http://example.com/a.jpg', options: {}, picture: 'of-another-panel' }
 const list = (id: number, name: string, entries: Playlist['entries']): Playlist => ({ id, name, orientation: 'landscape', entries })
 const entry = (id: number, cron: string, playlist: number | null, options = {}) => ({ id, type: 'playlist', cron, playlist, options })
-const position = (id: number, cursor: number, lastTakenAt: string | null = '2026-12-25T07:00:00Z') => ({ id, active: 0, cursor, lastTakenAt, skipped: [] as number[], random: false, order: [1, 2, 3, 4], next: null })
+const position = (id: number, cursor: number, lastTakenAt: string | null = '2026-12-25T07:00:00Z') => ({ id, active: 0, cursor, lastTakenAt, skipped: [] as number[], random: false, order: [1, 2, 3, 4], next: null, filters: [] as string[], filtered: [] as number[] })
 const panel = (entries: object[], playlists: object[], { urlPictures = [] as object[], shows = 'other' } = {}) =>
   ({
     panel: { options: { lift: { roomLux: 30 } } },
@@ -45,6 +45,15 @@ describe("a panel's playlists", () => {
     const p = panel([entry(1, '0 8 * * *', 1)], [{ ...position(1, 0), skipped: [1, 3] }])
     const [art] = panelPlaylists(p, [list(1, 'Art', [image(1), image(2), image(3), image(4)])], at)
     expect(art!.coming.map((c) => [c.entryId, c.when])).toEqual([[1, 'Skipped'], [2, 'Tomorrow 08:00'], [3, 'Skipped'], [4, 'Sun 08:00']])
+  })
+
+  it('leave out what the filters reject, the others coming earlier', () => {
+    const of = (filtered: number[]) =>
+      panelPlaylists(panel([entry(1, '0 8 * * *', 1)], [{ ...position(1, 0), filters: ['fills'], filtered }]), [list(1, 'Art', [image(1), image(2), image(3)])], at)[0]!
+    const some = of([1, 3])
+    expect(some.coming.map((c) => [c.entryId, c.when])).toEqual([[2, 'Tomorrow 08:00']])
+    expect(some).toMatchObject({ filters: ['fills'], filtered: 2, size: 3, more: 0, noneMatch: false })
+    expect(of([1, 2, 3])).toMatchObject({ coming: [], noneMatch: true, taken: true })
   })
 
   it("take a url's picture from this panel's downloads only, and stop at twelve", () => {

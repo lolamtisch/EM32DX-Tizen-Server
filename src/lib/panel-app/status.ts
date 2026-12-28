@@ -5,7 +5,9 @@ import { toIso } from '../time.js'
 import type { PanelActivity } from './lifecycle/activity.js'
 import type { BatteryLog } from './battery/log.js'
 import { CODE_VERSION, type AppPackages } from './package/packages.js'
-import type { PlaylistRotation } from './playlist/rotation.js'
+import type { PanelEvents } from './events.js'
+import type { PlaylistLook, PlaylistRotation } from './playlist/rotation.js'
+import type { Downloads } from './scheduler/timeline.js'
 import type { PanelScreen } from './pictures/panel-screen.js'
 import type { PictureLibrary } from './pictures/library.js'
 import { pictureOfName, type RenderSpecs } from './pictures/render-specs.js'
@@ -28,12 +30,16 @@ export interface StatusParts {
   downloads: UrlPictureRepo
   battery: BatteryLog
   clock: Clock
+  events: PanelEvents
   /** What the panel is doing now, for the web UI. */
   activity: PanelActivity
 }
 
 /** The panel's app as the API shows it (AppStatus): package, state, schedulers, pictures, what shows, battery. */
 export class PanelStatus {
+  /** The panels' playlists whose pictures are being checked (checkComing). */
+  private readonly checking = new Set<string>()
+
   constructor(private readonly p: StatusParts) {}
 
   of(panel: Panel, now = this.p.clock.now()): AppStatus {
@@ -62,7 +68,7 @@ export class PanelStatus {
       nextEntryId: nextOccurrence(scheduler, now, now + MAX_AHEAD_MS, PICTURE_TYPES)?.entry.id ?? null,
       schedulerImages: this.p.pictures.list(panel.id),
       urlPictures: this.p.downloads.list(panel.id),
-      playlists: this.p.playlists.list().map(({ id }) => this.playlist(panel.id, id, downloads)),
+      playlists: this.p.playlists.list().map(({ id }) => this.playlist(panel, id, now, downloads)),
       showing,
       screen: this.screenOf(panel, state.shown),
       pendingShowing: next && next.file !== showing.file ? next : null,
@@ -74,8 +80,32 @@ export class PanelStatus {
   }
 
   /** Where the panel is in a playlist, and what it takes of it next. */
-  playlist(panelId: string, id: number, downloads = this.p.downloads.downloaded(panelId)): PlaylistPosition {
-    return { id, ...this.p.playlists.position(panelId, id), next: this.p.playlists.upcoming(panelId, id, downloads) }
+  playlist(panel: Panel, id: number, now = this.p.clock.now(), downloads = this.p.downloads.downloaded(panel.id)): PlaylistPosition {
+    const { playlists } = this.p
+    const look = this.p.screen.playlistLook(panel, this.p.states.get(panel.id), this.p.schedulers.get(panel.id), id, now)
+    if (look && !playlists.comingChecked(panel.id, id, downloads, look)) this.checkComing(panel.id, id, downloads, look)
+    return { id, ...playlists.position(panel.id, id, downloads, look), next: playlists.upcoming(panel.id, id, downloads, look) }
+  }
+
+  /**
+   * Pictures the status shows are not checked against the panel's filters
+   * yet: they are now, once at a time per playlist, and the status goes out
+   * again after that (`filtersChecked`).
+   */
+  private checkComing(panelId: string, id: number, downloads: Downloads, look: PlaylistLook): void {
+    const key = `${panelId} ${id}`
+    if (this.checking.has(key)) return
+    this.checking.add(key)
+    void this.p.playlists
+      .checkComing(panelId, id, downloads, look)
+      .then(
+        () => true,
+        () => false, // the server is going down
+      )
+      .then((done) => {
+        this.checking.delete(key)
+        if (done) this.p.events.emit({ type: 'filtersChecked', panelId })
+      })
   }
 
   /**

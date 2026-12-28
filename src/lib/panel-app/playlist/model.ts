@@ -1,3 +1,4 @@
+import type { FilterKey } from '../filters/model.js'
 import { readEntryOptions, type RenderOptions } from '../render/index.js'
 
 /*
@@ -41,6 +42,8 @@ export interface PlaylistCursor {
   skipped?: number[]
   /** The random order it shows the entries in (panelOrder); null: the playlist's own. */
   seed?: number | null
+  /** The filters a picture has to pass to be shown (filters/). */
+  filters?: FilterKey[]
 }
 
 /** One entry of the playlist: where its picture comes from, and how it is shown. */
@@ -94,17 +97,6 @@ export function skipsLeft(ids: readonly number[], skipped: readonly number[], fr
   const after = (position: number) => (position - from + ids.length) % ids.length
   // A take that ends where it began went all the way around.
   return skipped.filter((id) => after(ids.indexOf(id)) >= (after(to) || ids.length))
-}
-
-/**
- * The picture the rotation takes next: the entry at `cursor` (wrapping
- * around, past the skipped ones), and where the cursor goes after it. Null
- * for an empty playlist.
- */
-export function playlistNext(entries: PlaylistEntry[], cursor: number, skipped?: readonly number[]): { entry: PlaylistEntry; cursor: number } | null {
-  if (entries.length === 0) return null
-  const position = nextPosition(entries.map((e) => e.id), cursor, skipped)
-  return { entry: entries[position]!, cursor: (position + 1) % entries.length }
 }
 
 /**
