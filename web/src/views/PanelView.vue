@@ -28,7 +28,7 @@ import { usePlaylistPicture } from '../composables/usePlaylistPicture'
 import { useStatusFavicon } from '../composables/useStatusFavicon'
 import { useScheduleEditor } from '../composables/useScheduleEditor'
 import { batteryFigures } from '../panel-battery'
-import { panelPlaylists, settledPlaylists } from '../panel-playlists'
+import { filteredText, panelPlaylists, settledPlaylists } from '../panel-playlists'
 import { onScreen, roomLuxIn, screenPictures, SHOWN_FROM, showingOptions } from '../panel-showing'
 import { panelStatus } from '../panel-status'
 import { TYPE_CHIPS, whenOf } from '../scheduler-entries'
@@ -283,6 +283,7 @@ function upload(e: Event) {
               :panel-id="props.id"
               :coming="list.coming"
               :more="list.more"
+              :filtering="list.filters.length > 0"
               :portrait="portrait"
               :disabled="busy"
               @edit="picture.edit"
@@ -293,7 +294,7 @@ function upload(e: Event) {
             </p>
             <p v-else-if="!list.checking" class="playing__empty">No pictures yet: click the name to add some.</p>
             <Loading v-if="list.checking">Checking the pictures…</Loading>
-            <Hint v-else-if="list.filtered && !list.noneMatch">{{ list.filtered }} filtered out</Hint>
+            <Hint v-else-if="list.filtered && !list.noneMatch">{{ filteredText(list) }}</Hint>
           </section>
         </Card>
 

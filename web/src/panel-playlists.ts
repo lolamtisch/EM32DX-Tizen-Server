@@ -53,6 +53,10 @@ export const settledPlaylists = (lists: PanelPlaylist[], before: PanelPlaylist[]
     return { ...list, coming, more, filtered, noneMatch }
   })
 
+/** How many pictures the filters left out, and of how many: the checks stop once there are enough to show, so it is rarely the whole playlist. */
+export const filteredText = ({ filtered, coming, more, size }: Pick<PanelPlaylist, 'filtered' | 'coming' | 'more' | 'size'>): string =>
+  `${filtered} of ${more > 0 ? `the next ${filtered + coming.length}` : size} filtered out`
+
 /** Each playlist the panel's schedule picks, once, in the order they come from `at` (ms) on. */
 export function panelPlaylists({ panel, status }: PanelWithStatus, playlists: Playlist[], at: number) {
   const picks = inOrder(status.scheduler.entries.filter((e) => e.type === 'playlist'), at)
@@ -86,7 +90,7 @@ export function panelPlaylists({ panel, status }: PanelWithStatus, playlists: Pl
         times: mine.map((e) => `${whenOf(e).time} ${whenOf(e).sub}`).join(', '),
         below,
         coming: pictures.map((p): ComingPicture => ({ ...p, when: p.skipped ? 'Skipped' : (times.shift() ?? 'Later') })),
-        /** How many more pictures it has than `coming`. */
+        /** How many more pictures it has than `coming`; with filters some of them may be left out yet, as no more are checked than are shown. */
         more: passing.length - pictures.length,
         filters,
         /** Its pictures are still being checked against the filters: `coming` is not final. */

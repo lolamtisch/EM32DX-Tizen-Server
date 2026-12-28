@@ -10,7 +10,7 @@ import PreviewImage from '../PreviewImage.vue'
  * Scrolls sideways.
  */
 
-const props = defineProps<{ panelId: string; coming: ComingPicture[]; more: number; portrait: boolean; disabled: boolean }>()
+const props = defineProps<{ panelId: string; coming: ComingPicture[]; more: number; /** Whether some of the `more` may be left out by a filter yet. */ filtering: boolean; portrait: boolean; disabled: boolean }>()
 const emit = defineEmits<{ edit: [entryId: number]; skip: [entryId: number, on: boolean] }>()
 
 /** The next one to come. */
@@ -46,7 +46,7 @@ const canSkip = computed(() => props.more > 0 || props.coming.filter((c) => !c.s
       </div>
       <span class="strip__when">{{ item.when }}</span>
     </div>
-    <span v-if="props.more > 0" class="strip__more">+ {{ props.more }} more</span>
+    <span v-if="props.more > 0" class="strip__more">+ {{ props.filtering ? 'up to ' : '' }}{{ props.more }} more</span>
   </div>
 </template>
 

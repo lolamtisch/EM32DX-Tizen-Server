@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { PanelWithStatus, Playlist } from '../../web/src/api.js'
-import { dayAndTime, nextTimes, panelPlaylists, settledPlaylists } from '../../web/src/panel-playlists.js'
+import { dayAndTime, filteredText, nextTimes, panelPlaylists, settledPlaylists } from '../../web/src/panel-playlists.js'
 
 const image = (id: number) => ({ id, type: 'image' as const, image: `picture-${id}`, url: null, options: {}, picture: `picture-${id}` })
 const url = { id: 9, type: 'url' as const, image: null, url: 'http://example.com/a.jpg', options: {}, picture: 'of-another-panel' }
@@ -54,6 +54,9 @@ describe("a panel's playlists", () => {
     expect(some.coming.map((c) => [c.entryId, c.when])).toEqual([[2, 'Tomorrow 08:00']])
     expect(some).toMatchObject({ filters: ['fills'], filtered: 2, size: 3, more: 0, noneMatch: false })
     expect(of([1, 2, 3])).toMatchObject({ coming: [], noneMatch: true, taken: true })
+    expect(filteredText(some)).toBe('2 of 3 filtered out')
+    // Enough found before the end of the playlist: only those up to there were checked.
+    expect(filteredText({ filtered: 67, coming: Array.from({ length: 12 }, () => some.coming[0]!), more: 175, size: 254 })).toBe('67 of the next 79 filtered out')
   })
 
   it('keep the pictures they showed while others are checked, and show none before', () => {
