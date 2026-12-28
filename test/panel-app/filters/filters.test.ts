@@ -119,6 +119,18 @@ describe('a filtered playlist', () => {
     expect(await ask('2026-10-28T09:00')).toBe(entries[0]!.image)
   })
 
+  it('takes only pictures that pass all of its filters', async () => {
+    /** Black and white halves: contrast, in colours the inks have. */
+    const halves = async (width: number, height: number) =>
+      sharp(await picture(width, height, '#fff')).composite([{ input: await picture(width / 2, height, '#000') }]).png().toBuffer()
+    const { id, entries } = await playlist([wide(), halves(40, 40), halves(64, 36)])
+    ctx.playlists.setFilters(panel.id, id, ['epaper'])
+    expect((await settled(id)).filtered).toEqual([entries[0]!.id])
+    ctx.playlists.setFilters(panel.id, id, ['fills', 'epaper'])
+    expect((await settled(id)).filtered).toEqual([entries[0]!.id, entries[1]!.id])
+    expect(await ask('2026-10-28T08:00')).toBe(entries[2]!.image)
+  })
+
   it('works in a random order', async () => {
     const { id, entries } = await playlist([square(), wide(), square(), wide(), wide()])
     ctx.playlists.setRandom(panel.id, id, true)

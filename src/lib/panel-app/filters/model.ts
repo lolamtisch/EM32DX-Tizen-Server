@@ -5,11 +5,12 @@
  * imports: the web UI makes its form from these.
  */
 
-export const FILTER_KEYS = ['fills'] as const
+export const FILTER_KEYS = ['fills', 'epaper'] as const
 export type FilterKey = (typeof FILTER_KEYS)[number]
 
 export const FILTER_INFO: Record<FilterKey, { label: string; description: string }> = {
   fills: { label: 'Fills the screen', description: 'Only pictures that fill the screen, none in a passe-partout' },
+  epaper: { label: 'Works well on e-paper', description: 'Only pictures in colours the panel can show, with contrast, and neither dark nor pale; stricter on dark ones when the light at the panel is set to a dim room' },
 }
 
 /** The most pictures to come of one playlist the web UI shows: no more are looked for ahead. */

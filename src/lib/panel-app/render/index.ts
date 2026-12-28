@@ -2,7 +2,7 @@ import type { z } from 'zod'
 import { choose } from './choose.js'
 import { describe, type OptionInfo } from './describe.js'
 import type { Target } from './options.js'
-import { newRender } from './pipeline.js'
+import { newRender, type Render } from './pipeline.js'
 import { border } from './tasks/border.js'
 import { caption } from './tasks/caption.js'
 import { crease } from './tasks/crease.js'
@@ -73,9 +73,14 @@ export async function render(source: Uint8Array, target: Target, size: { width: 
 export async function layoutOf(source: Uint8Array, size: { width: number; height: number }, values: RenderValues): Promise<'fill' | 'mat'> {
   const { type } = values.layout
   if (type !== 'auto') return type
+  return autoPick(await pictureOf(source, size, values), values.layout)
+}
+
+/** The picture as the layout gets it with `values`: whole, or without its border. */
+export async function pictureOf(source: Uint8Array, size: { width: number; height: number }, values: RenderValues): Promise<Render> {
   const r = newRender(source, 'panel', size.width, size.height)
   if (runs(border, 'panel', values)) await border.apply(r, values.border)
-  return autoPick(r, values.layout)
+  return r
 }
 
 /** The values for `target`: the defaults with `layers` over them, in order. */

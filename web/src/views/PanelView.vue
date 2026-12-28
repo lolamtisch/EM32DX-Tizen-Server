@@ -285,7 +285,7 @@ function upload(e: Event) {
               @skip="(entryId, on) => picture.skip(list.id, entryId, on)"
             />
             <p v-else-if="list.noneMatch" class="playing__empty" role="status">
-              No picture in this playlist passes the filter. {{ list.taken ? 'The panel keeps the last one it took from it.' : 'The panel shows none of it.' }}
+              No picture in this playlist passes the {{ list.filters.length > 1 ? 'filters' : 'filter' }}. {{ list.taken ? 'The panel keeps the last one it took from it.' : 'The panel shows none of it.' }}
             </p>
             <p v-else class="playing__empty">No pictures yet: click the name to add some.</p>
             <Hint v-if="list.filtered && !list.noneMatch">{{ list.filtered }} filtered out</Hint>
