@@ -1,6 +1,6 @@
-import sharp from 'sharp'
+import sharp, { type Sharp } from 'sharp'
 import { u8ToLinear } from './colour.js'
-import type { Image } from './pipeline.js'
+import type { Image, PixelArea, Render } from './pipeline.js'
 
 /*
  * The picture brought to its size on the screen as Frame does
@@ -17,9 +17,29 @@ export interface Decoded {
   data: Buffer
 }
 
-export async function decode(source: Uint8Array): Promise<Decoded> {
-  const { data, info } = await sharp(source)
-    .rotate()
+/** The picture's size as it is drawn, EXIF's own turn applied (as decode does): only its header is read. */
+export async function uprightSize(source: Uint8Array): Promise<{ width: number; height: number }> {
+  const { width = 0, height = 0, orientation = 1 } = await sharp(source).metadata()
+  return orientation >= 5 && orientation <= 8 ? { width: height, height: width } : { width, height }
+}
+
+/** An area in shares of a picture (0 to 1) in whole pixels of its `size`: at least one, inside it. */
+export function areaPixels(area: { x: number; y: number; w: number; h: number }, size: { width: number; height: number }): PixelArea {
+  const left = Math.min(size.width - 1, Math.round(area.x * size.width))
+  const top = Math.min(size.height - 1, Math.round(area.y * size.height))
+  const width = Math.max(1, Math.min(size.width - left, Math.round(area.w * size.width)))
+  const height = Math.max(1, Math.min(size.height - top, Math.round(area.h * size.height)))
+  return { left, top, width, height }
+}
+
+/** The render's picture, upright, without what is not part of it: to read on with sharp. */
+export function upright({ source, part }: Pick<Render, 'source' | 'part'>): Sharp {
+  const whole = sharp(source).rotate()
+  return part ? whole.extract(part) : whole
+}
+
+export async function decode(picture: Pick<Render, 'source' | 'part'>): Promise<Decoded> {
+  const { data, info } = await upright(picture)
     .flatten({ background: '#ffffff' })
     .toColourspace('srgb')
     .removeAlpha()

@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { u8ToLinear } from '../colour.js'
 import { option } from '../options.js'
 import { task } from '../pipeline.js'
+import { areaPixels, upright } from '../resample.js'
 
 /** Where the fill's cut may land: the middle, the part sharp finds most detailed or most like a subject, or a part chosen by hand (`area`). */
 export const FILL_CROPS = ['centre', 'entropy', 'attention', 'manual'] as const
@@ -21,15 +22,6 @@ export const fillArea = z
   .strictObject({ x: z.number().min(0).max(1), y: z.number().min(0).max(1), w: z.number().gt(0).max(1), h: z.number().gt(0).max(1) })
   .refine((a) => a.x + a.w <= 1.000001 && a.y + a.h <= 1.000001, 'the area lies outside the picture')
 export type FillArea = z.output<typeof fillArea>
-
-/** The area in whole pixels of a picture of `size`: at least one, inside it. */
-export function areaPixels(area: FillArea, size: { width: number; height: number }): { left: number; top: number; width: number; height: number } {
-  const left = Math.min(size.width - 1, Math.round(area.x * size.width))
-  const top = Math.min(size.height - 1, Math.round(area.y * size.height))
-  const width = Math.max(1, Math.min(size.width - left, Math.round(area.w * size.width)))
-  const height = Math.max(1, Math.min(size.height - top, Math.round(area.h * size.height)))
-  return { left, top, width, height }
-}
 
 /**
  * Layout `fill` (Frame's imaging/layout.py): the picture covers the whole
@@ -62,10 +54,10 @@ export const fill = task({
     }),
   },
   apply: async (render, values) => {
-    let source = sharp(render.source).rotate()
+    let source = upright(render)
     if (values.strategy === 'manual' && values.area) {
       // Turned upright first, then cut: the area is of the picture as it is seen.
-      const { data, info } = await sharp(render.source).rotate().raw().toBuffer({ resolveWithObject: true })
+      const { data, info } = await upright(render).raw().toBuffer({ resolveWithObject: true })
       source = sharp(data, { raw: { width: info.width, height: info.height, channels: info.channels } }).extract(areaPixels(values.area, info))
     }
     const { data, info } = await source

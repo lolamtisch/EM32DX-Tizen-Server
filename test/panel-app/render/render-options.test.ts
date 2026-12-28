@@ -29,6 +29,7 @@ describe("the pipeline's options", () => {
 
   it('default to auto: the picture itself as the passe-partout, at the two shares', () => {
       expect(defaults(PIPELINE, 'panel')).toEqual({
+        border: { remove: false, tolerance: 16, widest: 30, keep: 50, space: true },
         layout: { type: 'auto', cropShare: 85, matShare: 20, fill: { strategy: 'entropy', area: null }, mat: { colour: 'self', margin: 20, bevel: 0.006 } },
       lift: { roomLux: null },
       sharpen: { amount: 0.6 },
@@ -68,6 +69,15 @@ describe("the pipeline's options", () => {
     // null is a value (no lift), undefined leaves the one below.
     expect(resolveValues('panel', panel, { lift: { roomLux: null } }).lift.roomLux).toBeNull()
     expect(resolveValues('panel', panel, { lift: { roomLux: undefined } }).lift.roomLux).toBe(28)
+  })
+
+  it('take borders off by the panel, or by the picture over it', () => {
+    const panel = { border: { remove: true, tolerance: 30 } }
+    expect(resolveValues('panel', panel).border).toMatchObject({ remove: true, tolerance: 30 })
+    expect(resolveValues('panel', panel, { border: { remove: false } }).border.remove).toBe(false)
+    expect(resolveValues('panel', {}, { border: { remove: true } }).border.remove).toBe(true)
+    expect(panelOptionsSchema.safeParse(panel).success).toBe(true)
+    expect(entryOptionsSchema.safeParse(panel).success).toBe(true)
   })
 
   it('are checked: an impossible value or an unknown option is refused', () => {
@@ -141,6 +151,8 @@ describe('the options, described for clients', () => {
     expect(byKey['layout.mat.colour']).toMatchObject({ input: { kind: 'choice', values: ['white', 'cream', 'grey', 'black', 'self'] } })
     expect(byKey['jpeg.quality']).toMatchObject({ input: { kind: 'number', integer: true }, default: { panel: 95, view: 92 }, levels: ['panel'] })
     expect(byKey['caption.text']).toMatchObject({ input: { kind: 'text', max: 200 }, default: { panel: '', view: '' }, levels: ['entry'], ui: 'main' })
+    expect(byKey['border.remove']).toMatchObject({ input: { kind: 'toggle' }, default: { panel: false, view: false }, levels: ['panel', 'entry'], ui: 'main', when: null })
+    expect(byKey['border.tolerance']).toMatchObject({ input: { kind: 'number', min: 1, max: 60 }, ui: 'advanced', when: { key: 'border.remove', is: true } })
     expect(byKey['sharpen.amount']).toMatchObject({ ui: 'advanced', targets: ['panel'] })
   })
 })

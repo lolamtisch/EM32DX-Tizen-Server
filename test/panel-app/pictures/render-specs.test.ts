@@ -38,6 +38,21 @@ describe('render names', () => {
     )
   })
 
+  it('stay while borders are not removed, and with a crop by hand', () => {
+    const named = (border: object, layout: object = { type: 'auto' }) => name({ fileId: FILE, size: SCREEN.landscape, layers: [{ border, layout }] })
+    const byHand = { type: 'fill', fill: { strategy: 'manual', area: { x: 0, y: 0, w: 1, h: 1 } } }
+    // As named before borders could be removed: no panel draws its pictures again for it.
+    expect(named({})).toBe('3f2a9c0d1e4b5a6c-2560x1440-b0f14cdb')
+    expect(named({ remove: false, tolerance: 40 })).toBe(named({}))
+    expect(named({ remove: true }, byHand)).toBe(named({}, byHand))
+    expect(named({ remove: true })).not.toBe(named({}))
+    expect(named({ remove: true, tolerance: 40 })).not.toBe(named({ remove: true }))
+  })
+
+  it('keep the default picture as it is when the panel removes borders', () => {
+    expect(name(specOf({ options: { border: { remove: true } } }, FILE, FILL, SCREEN.landscape))).toBe(name(specOf(unsaid, FILE, { layout: { type: 'fill' } }, SCREEN.landscape)))
+  })
+
   it('differ between the panel’s copy and the view', () => {
     const spec = specOf(unsaid, FILE, mat('white'), SCREEN.landscape)
     expect(name(spec, 'panel')).not.toBe(name(spec, 'view'))

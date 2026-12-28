@@ -3,6 +3,7 @@ import { choose } from './choose.js'
 import { describe, type OptionInfo } from './describe.js'
 import type { Target } from './options.js'
 import { newRender } from './pipeline.js'
+import { border } from './tasks/border.js'
 import { caption } from './tasks/caption.js'
 import { crease } from './tasks/crease.js'
 import { autoPick, AUTO_SHARES } from './tasks/auto.js'
@@ -16,13 +17,13 @@ import { mat } from './tasks/mat.js'
 import { shadow } from './tasks/shadow.js'
 import { sharpen } from './tasks/sharpen.js'
 import { canonical } from '../../canonical.js'
-import { activeOnly, layered, type Overrides, overridesSchema, type PipelineValues, readOverrides, readValues, resolve } from './values.js'
+import { activeOnly, layered, type Overrides, overridesSchema, type PipelineValues, readOverrides, readValues, resolve, runs } from './values.js'
 
 /*
  * Renders a picture for the screen, as Frame does (imaging/pipeline.py): the
  * tasks of PIPELINE in order, each that runs for the target, with its values.
  *
- * - The web UI's view (the preview): the layout, the mat's shadow, the JPEG;
+ * - The web UI's view (the preview): the border off, the layout, the mat's shadow, the JPEG;
  *   the picture's own colours and the boards' nominal ones.
  * - The panel's copy: the picture lifted for a dim room, sharpened and graded
  *   for its inks (it dithers the picture itself), the mat's shadow on it, and
@@ -51,7 +52,7 @@ export const layout = choose(
   { options: AUTO_SHARES, auto: { value: 'auto', pick: autoPick } },
 )
 
-export const PIPELINE = [layout, lift, sharpen, grade, shadow, grain, ink, crease, caption, jpeg] as const
+export const PIPELINE = [border, layout, lift, sharpen, grade, shadow, grain, ink, crease, caption, jpeg] as const
 
 /** Every option, described for clients (GET /api/render-options). */
 export const RENDER_OPTIONS: OptionInfo[] = describe(PIPELINE)
@@ -63,7 +64,7 @@ export type RenderOverrides = Overrides<RenderValues>
 /** The picture laid out on a screen of `size`, upright, as a JPEG for `target`, with `values` (resolveValues). */
 export async function render(source: Uint8Array, target: Target, size: { width: number; height: number }, values: RenderValues): Promise<Buffer> {
   const r = newRender(source, target, size.width, size.height)
-  for (const t of PIPELINE) if (t.targets.includes(target)) await t.apply(r, values[t.name] as never)
+  for (const t of PIPELINE) if (runs(t, target, values)) await t.apply(r, values[t.name] as never)
   if (!r.jpeg) throw new Error('the pipeline made no file')
   return r.jpeg
 }
@@ -82,8 +83,8 @@ export const entryOptionsSchema = overridesSchema(PIPELINE, 'entry') as z.ZodTyp
 export const panelOptionsSchema = overridesSchema(PIPELINE, 'panel') as z.ZodType<RenderOptions>
 export const requestOptionsSchema = overridesSchema(PIPELINE) as z.ZodType<RenderOptions>
 
-/** Filling the screen: how the default pictures are shown. */
-export const FILL_OPTIONS: RenderOptions = { layout: { type: 'fill' } }
+/** Filling the screen: how the default pictures are shown (they have no border, whatever the panel's own options say). */
+export const FILL_OPTIONS: RenderOptions = { border: { remove: false }, layout: { type: 'fill' } }
 
 /** An entry's options as stored (or in the copy the panel follows), read leniently: what is not valid any more is dropped. */
 export const readEntryOptions = (raw: unknown): RenderOptions => readOverrides(PIPELINE, 'entry', raw) as RenderOptions

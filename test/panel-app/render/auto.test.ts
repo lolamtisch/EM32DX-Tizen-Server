@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest'
 import sharp from 'sharp'
 import { renderWith } from '../../helpers/render.js'
 import { FILL, matIn, picture } from '../../helpers/panel-app.js'
-import { decode } from '../../../src/lib/panel-app/render/resample.js'
-import { autoLayout, decodedSize, fillCropShare } from '../../../src/lib/panel-app/render/tasks/auto.js'
+import { decode, uprightSize } from '../../../src/lib/panel-app/render/resample.js'
+import { autoLayout, fillCropShare } from '../../../src/lib/panel-app/render/tasks/auto.js'
 
 describe('the auto layout', () => {
   it('keeps the share of the picture its fill crop shows', () => {
@@ -31,11 +31,11 @@ describe('the auto layout', () => {
 
   it('reads the size the picture is drawn at, EXIF turn and all', async () => {
     const plain = await sharp({ create: { width: 100, height: 50, channels: 3, background: 'red' } }).jpeg().toBuffer()
-    expect(await decodedSize(plain)).toEqual({ width: 100, height: 50 })
+    expect(await uprightSize(plain)).toEqual({ width: 100, height: 50 })
     // Turned on its side by its own EXIF: drawn as 50 x 100, as decode draws it.
     const turned = await sharp(plain).withMetadata({ orientation: 6 }).jpeg().toBuffer()
-    expect(await decodedSize(turned)).toEqual({ width: 50, height: 100 })
-    const drawn = await decode(turned)
+    expect(await uprightSize(turned)).toEqual({ width: 50, height: 100 })
+    const drawn = await decode({ source: turned, part: null })
     expect({ width: drawn.width, height: drawn.height }).toEqual({ width: 50, height: 100 })
   })
 })

@@ -5,8 +5,8 @@ import type { Options, Target, ValuesOf } from './options.js'
 /*
  * A picture is rendered by a pipeline: tasks run in order on one Render,
  * each doing one thing to it (Frame's imaging/pipeline.py), each with the
- * options it declares (options.ts). The first lays the picture out (fill or
- * mat), the last encodes the file.
+ * options it declares (options.ts). The first find the picture (its border
+ * off) and lay it out (fill or mat), the last encodes the file.
  */
 
 
@@ -35,8 +35,18 @@ export interface Mat {
   behind: Rgb
 }
 
+/** A part of the picture in its own pixels, upright. */
+export interface PixelArea {
+  left: number
+  top: number
+  width: number
+  height: number
+}
+
 export interface Render {
   readonly source: Uint8Array
+  /** The part of the source that is the picture (set by the border task, read by the layout); null: all of it. */
+  part: PixelArea | null
   readonly target: Target
   /** The screen's size. */
   readonly width: number
@@ -67,6 +77,8 @@ export interface Task<O extends Options = Options, V = ValuesOf<O>> {
   variants?: Readonly<Record<string, AnyTask>>
   /** A choice's `type` value that is no variant (the layout's `auto`): which variant the picture gets. */
   auto?: Auto
+  /** Whether it does nothing with these values (the whole pipeline's): it is not run then, and its values are not part of the render's name. */
+  idle?(values: any): boolean
   apply(render: Render, values: V): void | Promise<void>
 }
 
@@ -75,7 +87,7 @@ export interface Auto {
   /** The value of `type` that stands for auto (not a variant's name). */
   value: string
   /** Which variant the picture gets, from its own pixels and the screen. */
-  pick(source: Uint8Array, screen: { width: number; height: number }, values: any): string | Promise<string>
+  pick(render: Render, values: any): string | Promise<string>
 }
 
 /** Any task, whatever its values (a pipeline mixes them). */
@@ -87,6 +99,7 @@ export const task = <const N extends string, O extends Options>(t: Task<O> & { n
 export function newRender(source: Uint8Array, target: Target, width: number, height: number): Render {
   return {
     source,
+    part: null,
     target,
     width,
     height,

@@ -315,7 +315,7 @@ export const RenderOptionInfoSchema = z
     ui: z.enum(['main', 'advanced', 'api']).openapi({ description: 'main: in the form; advanced: behind "Advanced"; api: over the API only' }),
     targets: z.array(TargetSchema).openapi({ description: "The renders that read it: one only the panel's reads shows only in its copy (preview target panel)" }),
     when: z
-      .object({ key: z.string(), is: z.string() })
+      .object({ key: z.string(), is: z.union([z.string(), z.boolean()]) })
       .nullable()
       .openapi({ description: 'It matters only while the option `key` has the value `is`', example: { key: 'layout.type', is: 'mat' } }),
   })

@@ -1,6 +1,7 @@
-import sharp from 'sharp'
 import { z } from 'zod'
 import { option } from '../options.js'
+import type { Render } from '../pipeline.js'
+import { uprightSize } from '../resample.js'
 import { matWindow } from './mat.js'
 
 /*
@@ -62,16 +63,6 @@ export function autoLayout(
   return (win.w * win.h) / (screen.width * screen.height) * 100 < matShare ? 'fill' : 'mat'
 }
 
-/** The picture's size as it is drawn, EXIF's own turn applied (as decode does) — only its header is read. */
-export async function decodedSize(source: Uint8Array): Promise<{ width: number; height: number }> {
-  const { width = 0, height = 0, orientation = 1 } = await sharp(source).metadata()
-  return orientation >= 5 && orientation <= 8 ? { width: height, height: width } : { width, height }
-}
-
 /** Auto's pick: which variant the layout task applies to the picture. */
-export const autoPick = async (
-  source: Uint8Array,
-  screen: { width: number; height: number },
-  values: { mat: { margin: number }; cropShare: number; matShare: number },
-): Promise<'fill' | 'mat'> =>
-  autoLayout(await decodedSize(source), screen, { marginMm: values.mat.margin, cropShare: values.cropShare, matShare: values.matShare })
+export const autoPick = async (render: Render, values: { mat: { margin: number }; cropShare: number; matShare: number }): Promise<'fill' | 'mat'> =>
+  autoLayout(render.part ?? (await uprightSize(render.source)), render, { marginMm: values.mat.margin, cropShare: values.cropShare, matShare: values.matShare })

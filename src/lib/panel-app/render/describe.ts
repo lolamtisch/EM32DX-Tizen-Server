@@ -28,8 +28,8 @@ export interface OptionInfo {
   ui: UiLevel
   /** The renders that read it: an option only the panel's reads shows in the panel's copy only. */
   targets: Target[]
-  /** It matters only while a choice has this value (a variant's options): `{ key: 'layout.type', is: 'mat' }`. */
-  when: { key: string; is: string } | null
+  /** It matters only while a choice or a toggle has this value (a variant's options): `{ key: 'layout.type', is: 'mat' }`. */
+  when: { key: string; is: string | boolean } | null
 }
 
 /** Every option of `pipeline`, in order: each task's own, then its variants'. */

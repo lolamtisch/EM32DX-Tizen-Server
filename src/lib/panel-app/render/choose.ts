@@ -45,7 +45,7 @@ export function choose<
       const type = values.type
       const chosen =
         extra?.auto && type === extra.auto.value
-          ? await extra.auto.pick(render.source, { width: render.width, height: render.height }, values)
+          ? await extra.auto.pick(render, values)
           : type
       await variants[chosen as keyof V]!.apply(render, values[chosen as keyof V])
     },

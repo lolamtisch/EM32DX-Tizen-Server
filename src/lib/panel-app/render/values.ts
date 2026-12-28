@@ -39,13 +39,17 @@ export function resolve<P extends readonly AnyTask[]>(pipeline: P, target: Targe
  * The values `target`'s render reads: those of the tasks that run for it,
  * of a choice only the chosen variant's (choose.ts: `type`); when the choice
  * is `auto`, the picture decides at render time, so all variants are read.
+ * None of an idle task's: a new task, off by default, changes no render's name.
  * Two renders with the same read values are the same picture.
  */
 export function readValues(pipeline: readonly AnyTask[], target: Target, values: Record<string, unknown>): Record<string, unknown> {
   const read: Record<string, unknown> = {}
-  for (const t of pipeline) if (t.targets.includes(target)) read[t.name] = taskRead(t, values[t.name] as Record<string, unknown>)
+  for (const t of pipeline) if (runs(t, target, values)) read[t.name] = taskRead(t, values[t.name] as Record<string, unknown>)
   return read
 }
+
+/** Whether a task does anything for `target` with these values (the whole pipeline's). */
+export const runs = (t: AnyTask, target: Target, values: Record<string, unknown>): boolean => t.targets.includes(target) && !t.idle?.(values)
 
 function taskRead(t: AnyTask, values: Record<string, unknown>): Record<string, unknown> {
   if (!t.variants) return values
