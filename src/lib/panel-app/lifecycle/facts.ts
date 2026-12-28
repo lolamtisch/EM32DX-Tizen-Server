@@ -77,9 +77,10 @@ export function observe({ state, runtime, schedulerPending, msUntilSurelyDown, s
   const installed = state.installedAt ? Date.parse(state.installedAt) : null
   const seen = latest(state.seenAt ? Date.parse(state.seenAt) : null, runtime.heardAt, installed !== null && installed <= now ? installed : null)
   const silent = seen === null || now - seen >= timings.silentAfterMs
-  // The alarm that last rang; heard from since it went down (or, not known, since the alarm), the app runs.
+  // The alarm that last rang; heard from since about then, the app runs. Not since it went down: a
+  // panel that goes down by itself says nothing, and the last heard is of before (2026-12-28).
   let rungAlarm = state.asleep ? lastAlarmAtOrBefore(state, now) : null
-  if (rungAlarm !== null && runtime.heardAt !== null && runtime.heardAt > (runtime.wentDownAt ?? rungAlarm - timings.ringEarlyMs)) rungAlarm = null
+  if (rungAlarm !== null && runtime.heardAt !== null && runtime.heardAt > Math.max(rungAlarm - timings.ringEarlyMs, runtime.wentDownAt ?? 0)) rungAlarm = null
   const rungIso = rungAlarm !== null ? toIso(rungAlarm) : null
   const missed = rungAlarm !== null && now >= rungAlarm + timings.missedAfterMs
 

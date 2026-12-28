@@ -112,6 +112,18 @@ describe('after an alarm', () => {
     expect(sent()).toEqual(START)
   })
 
+  it('starts an app whose panel went down by itself while it drew, without a word', async () => {
+    await setup()
+    const alarm = Date.now() - 2 * MIN
+    given({ asleep: true, standby: true, wakes: [iso(alarm)], sleptAt: iso(alarm - 7 * MIN) })
+    const runtime = ctx.states.runtime(panel.id)
+    runtime.wentDown(alarm - 10 * MIN) // the sleep before
+    runtime.asked(alarm - 7 * MIN)
+    runtime.heard(alarm - 7 * MIN + 2_000) // "shown", then nothing
+    await tick()
+    expect(sent()).toEqual(START)
+  })
+
   it('leaves an app alone that was heard from since it went down', async () => {
     await setup()
     const alarm = Date.now() - 5 * MIN

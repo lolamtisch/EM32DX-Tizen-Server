@@ -65,6 +65,10 @@ describe('what the supervisor sees', () => {
     expect(facts(asleep(), '2026-10-28T07:15', { runtime: { heardAt: at('2026-10-28T06:59') } })).toMatchObject({ rungAlarm: null, missed: false })
     // Heard from before it went down: that is of the evening before.
     expect(facts(asleep(), '2026-10-28T07:15', { runtime: { heardAt: at('2026-10-27T21:59'), wentDownAt: at('2026-10-27T22:00') } }).missed).toBe(true)
+    // Went down by itself, without a word: the last it said it went down is of the sleep before.
+    const silently = { heardAt: at('2026-10-27T22:01'), wentDownAt: at('2026-10-27T18:00') }
+    expect(facts(asleep(), '2026-10-28T07:01', { runtime: silently })).toMatchObject({ alarmStartDue: true, missed: false })
+    expect(facts(asleep(), '2026-10-28T07:15', { runtime: silently })).toMatchObject({ missed: true, lost: true })
   })
 
   it('woken over the network once per alarm, only asleep in the network', () => {
