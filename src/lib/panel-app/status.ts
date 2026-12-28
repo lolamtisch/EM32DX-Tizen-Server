@@ -83,8 +83,9 @@ export class PanelStatus {
   playlist(panel: Panel, id: number, now = this.p.clock.now(), downloads = this.p.downloads.downloaded(panel.id)): PlaylistPosition {
     const { playlists } = this.p
     const look = this.p.screen.playlistLook(panel, this.p.states.get(panel.id), this.p.schedulers.get(panel.id), id, now)
-    if (look && !playlists.comingChecked(panel.id, id, downloads, look)) this.checkComing(panel.id, id, downloads, look)
-    return { id, ...playlists.position(panel.id, id, downloads, look), next: playlists.upcoming(panel.id, id, downloads, look) }
+    const checking = look !== null && !playlists.comingChecked(panel.id, id, downloads, look)
+    if (checking) this.checkComing(panel.id, id, downloads, look)
+    return { id, ...playlists.position(panel.id, id, downloads, look), checking, next: playlists.upcoming(panel.id, id, downloads, look) }
   }
 
   /**

@@ -109,8 +109,23 @@ export function activeOnly(pipeline: readonly AnyTask[], overrides: Record<strin
   return out
 }
 
-/** A task's overrides at `level`: its options of that level, its variants' (and `type`, if of that level); null when it has none. */
+/** The schemas of taskOverrides made so far, by task and level. */
+const overridesMade = new WeakMap<AnyTask, Map<Level | undefined, z.ZodObject | null>>()
+
+/**
+ * A task's overrides at `level`: its options of that level, its variants' (and
+ * `type`, if of that level); null when it has none. Made once: every entry of
+ * a playlist is read with it, each time the playlist is, and making it takes
+ * far longer than reading.
+ */
 function taskOverrides(t: AnyTask, level: Level | undefined): z.ZodObject | null {
+  const made = overridesMade.get(t) ?? new Map<Level | undefined, z.ZodObject | null>()
+  overridesMade.set(t, made)
+  if (!made.has(level)) made.set(level, makeTaskOverrides(t, level))
+  return made.get(level)!
+}
+
+function makeTaskOverrides(t: AnyTask, level: Level | undefined): z.ZodObject | null {
   const shape: Record<string, z.ZodType> = {}
   for (const [key, o] of Object.entries(t.options)) if (!level || o.levels.includes(level)) shape[key] = o.schema.optional()
   for (const [key, variant] of Object.entries(t.variants ?? {})) {

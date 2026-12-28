@@ -38,6 +38,21 @@ export function dayAndTime(time: number, at: number): string {
   return `${day} ${d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`
 }
 
+type PanelPlaylist = ReturnType<typeof panelPlaylists>[number]
+
+/**
+ * The lists as they are shown: one whose pictures are still being checked
+ * keeps the pictures it showed `before`, rather than lose them one by one (and
+ * load others in their place) as the checks go on.
+ */
+export const settledPlaylists = (lists: PanelPlaylist[], before: PanelPlaylist[] = []): PanelPlaylist[] =>
+  lists.map((list) => {
+    const last = list.checking && before.find((b) => b.id === list.id)
+    if (!last) return list.checking ? { ...list, coming: [], more: 0, filtered: 0, noneMatch: false } : list
+    const { coming, more, filtered, noneMatch } = last
+    return { ...list, coming, more, filtered, noneMatch }
+  })
+
 /** Each playlist the panel's schedule picks, once, in the order they come from `at` (ms) on. */
 export function panelPlaylists({ panel, status }: PanelWithStatus, playlists: Playlist[], at: number) {
   const picks = inOrder(status.scheduler.entries.filter((e) => e.type === 'playlist'), at)
@@ -74,6 +89,8 @@ export function panelPlaylists({ panel, status }: PanelWithStatus, playlists: Pl
         /** How many more pictures it has than `coming`. */
         more: passing.length - pictures.length,
         filters,
+        /** Its pictures are still being checked against the filters: `coming` is not final. */
+        checking: position.checking,
         /** How many pictures the filters leave out, up to the last one of `coming`. */
         filtered: entries.length - passing.length,
         /** How many it has in all. */

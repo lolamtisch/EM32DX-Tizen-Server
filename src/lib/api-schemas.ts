@@ -219,8 +219,9 @@ export const PlaylistPositionSchema = z
     skipped: z.array(z.number().int()).openapi({ description: 'The entries (ids) left out the next time the panel comes to them' }),
     filters: z.array(z.enum(FILTER_KEYS)).openapi({ description: 'The filters its pictures have to pass on this panel (all of them); the others are passed over' }),
     filtered: z.array(z.number().int()).openapi({
-      description: `The entries (ids) the filters reject, from the cursor on until ${COMING_SHOWN} others are found; all entries when none passes. Pictures not checked yet are not among them: the status is sent again once they are`,
+      description: `The entries (ids) the filters reject, from the cursor on until ${COMING_SHOWN} others are found; all entries when none passes. Pictures not checked yet are not among them (checking)`,
     }),
+    checking: z.boolean().openapi({ description: 'Some of those pictures are still being checked against the filters, so filtered and next may change: the status is sent again once they are' }),
     lastTakenAt: z.string().nullable().openapi({ description: 'When the panel last took a picture of it; null for none' }),
     next: PlaylistEntrySchema.nullable().openapi({ description: 'The entry the panel takes next; null when empty, or when no picture passes the filters' }),
   })

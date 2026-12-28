@@ -191,8 +191,9 @@ describe('a filtered playlist', () => {
     const { id } = await playlist([square(), wide()])
     ctx.playlists.setFilters(panel.id, id, ['fills'])
     const checked = new Promise((resolve) => ctx.events.on('filtersChecked', resolve))
-    ctx.status.playlist(panel, id)
+    expect(ctx.status.playlist(panel, id).checking).toBe(true)
     expect(await checked).toMatchObject({ panelId: panel.id })
+    expect(ctx.status.playlist(panel, id).checking).toBe(false)
   })
 
   it('goes on to the next url when a download is rejected, and downloads it again when the entry comes around', async () => {

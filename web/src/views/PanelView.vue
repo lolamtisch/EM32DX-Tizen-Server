@@ -7,6 +7,7 @@ import UploadButton from '../components/brutalist/UploadButton.vue'
 import Card from '../components/brutalist/Card.vue'
 import Header from '../components/brutalist/Header.vue'
 import Hint from '../components/brutalist/Hint.vue'
+import Loading from '../components/brutalist/Loading.vue'
 import Modal from '../components/brutalist/Modal.vue'
 import Note from '../components/brutalist/Note.vue'
 import PanelScreen from '../components/brutalist/PanelScreen.vue'
@@ -27,7 +28,7 @@ import { usePlaylistPicture } from '../composables/usePlaylistPicture'
 import { useStatusFavicon } from '../composables/useStatusFavicon'
 import { useScheduleEditor } from '../composables/useScheduleEditor'
 import { batteryFigures } from '../panel-battery'
-import { panelPlaylists } from '../panel-playlists'
+import { panelPlaylists, settledPlaylists } from '../panel-playlists'
 import { onScreen, roomLuxIn, screenPictures, SHOWN_FROM, showingOptions } from '../panel-showing'
 import { panelStatus } from '../panel-status'
 import { TYPE_CHIPS, whenOf } from '../scheduler-entries'
@@ -49,7 +50,10 @@ const schedule = useScheduleEditor(() => props.id, data, run, playlists)
 const picture = usePlaylistPicture(() => props.id, panels, playlists, run)
 usePanelDialogs(() => props.id, data, { editing, form, edit }, schedule, picture)
 /** The playlists its schedule shows, with the pictures to come on this panel. */
-const shownPlaylists = computed(() => (data.value ? panelPlaylists(data.value, playlists.value, schedule.minute.value) : []))
+const shownPlaylists = computed<{ panelId: string; lists: ReturnType<typeof panelPlaylists> }>((before) => ({
+  panelId: props.id,
+  lists: settledPlaylists(data.value ? panelPlaylists(data.value, playlists.value, schedule.minute.value) : [], before?.panelId === props.id ? before.lists : []),
+}))
 /** A filter put on a playlist on this panel, or taken off; the box follows the panel, also when that failed. */
 async function toggleFilter(list: { id: number; filters: FilterKey[] }, key: FilterKey, e: Event) {
   const input = e.target as HTMLInputElement
@@ -63,7 +67,7 @@ function subOf(entry: SchedulerEntry) {
   return `${sub} · ${playlists.value.find((l) => l.id === entry.playlist)?.name ?? 'no playlist picked'}`
 }
 /** The options under the open picture's own, as this panel shows it. */
-const pictureBelow = computed(() => shownPlaylists.value.find((l) => l.id === picture.open.value?.playlistId)?.below ?? data.value?.panel.options ?? {})
+const pictureBelow = computed(() => shownPlaylists.value.lists.find((l) => l.id === picture.open.value?.playlistId)?.below ?? data.value?.panel.options ?? {})
 usePageTitle(() => data.value?.panel.name)
 
 const portrait = computed(() => !!data.value && isPortrait(data.value))
@@ -245,12 +249,12 @@ function upload(e: Event) {
           </div>
         </Card>
 
-        <Card v-if="shownPlaylists.length" flush>
+        <Card v-if="shownPlaylists.lists.length" flush>
           <template #header>
             <h2 class="card-title">Playlists</h2>
             <Hint>click a picture to edit it</Hint>
           </template>
-          <section v-for="list in shownPlaylists" :key="list.id" class="playing">
+          <section v-for="list in shownPlaylists.lists" :key="list.id" class="playing">
             <div class="playing__head">
               <RouterLink class="playing__name" :to="{ name: 'playlist', params: { playlistId: String(list.id) } }" title="Edit the playlist">{{ list.name }}</RouterLink>
               <Hint>{{ list.times }}</Hint>
@@ -287,8 +291,9 @@ function upload(e: Event) {
             <p v-else-if="list.noneMatch" class="playing__empty" role="status">
               No picture in this playlist passes the {{ list.filters.length > 1 ? 'filters' : 'filter' }}. {{ list.taken ? 'The panel keeps the last one it took from it.' : 'The panel shows none of it.' }}
             </p>
-            <p v-else class="playing__empty">No pictures yet: click the name to add some.</p>
-            <Hint v-if="list.filtered && !list.noneMatch">{{ list.filtered }} filtered out</Hint>
+            <p v-else-if="!list.checking" class="playing__empty">No pictures yet: click the name to add some.</p>
+            <Loading v-if="list.checking">Checking the pictures…</Loading>
+            <Hint v-else-if="list.filtered && !list.noneMatch">{{ list.filtered }} filtered out</Hint>
           </section>
         </Card>
 

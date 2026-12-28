@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import type { PanelWithStatus, Playlist } from '../../web/src/api.js'
-import { dayAndTime, nextTimes, panelPlaylists } from '../../web/src/panel-playlists.js'
+import { dayAndTime, nextTimes, panelPlaylists, settledPlaylists } from '../../web/src/panel-playlists.js'
 
 const image = (id: number) => ({ id, type: 'image' as const, image: `picture-${id}`, url: null, options: {}, picture: `picture-${id}` })
 const url = { id: 9, type: 'url' as const, image: null, url: 'http://example.com/a.jpg', options: {}, picture: 'of-another-panel' }
 const list = (id: number, name: string, entries: Playlist['entries']): Playlist => ({ id, name, orientation: 'landscape', entries })
 const entry = (id: number, cron: string, playlist: number | null, options = {}) => ({ id, type: 'playlist', cron, playlist, options })
-const position = (id: number, cursor: number, lastTakenAt: string | null = '2026-12-25T07:00:00Z') => ({ id, active: 0, cursor, lastTakenAt, skipped: [] as number[], random: false, order: [1, 2, 3, 4], next: null, filters: [] as string[], filtered: [] as number[] })
+const position = (id: number, cursor: number, lastTakenAt: string | null = '2026-12-25T07:00:00Z') => ({ id, active: 0, cursor, lastTakenAt, skipped: [] as number[], random: false, order: [1, 2, 3, 4], next: null, filters: [] as string[], filtered: [] as number[], checking: false })
 const panel = (entries: object[], playlists: object[], { urlPictures = [] as object[], shows = 'other' } = {}) =>
   ({
     panel: { options: { lift: { roomLux: 30 } } },
@@ -54,6 +54,18 @@ describe("a panel's playlists", () => {
     expect(some.coming.map((c) => [c.entryId, c.when])).toEqual([[2, 'Tomorrow 08:00']])
     expect(some).toMatchObject({ filters: ['fills'], filtered: 2, size: 3, more: 0, noneMatch: false })
     expect(of([1, 2, 3])).toMatchObject({ coming: [], noneMatch: true, taken: true })
+  })
+
+  it('keep the pictures they showed while others are checked, and show none before', () => {
+    const of = (checking: boolean, filtered: number[]) =>
+      panelPlaylists(panel([entry(1, '0 8 * * *', 1)], [{ ...position(1, 0), filters: checking || filtered.length ? ['fills'] : [], filtered, checking }]), [list(1, 'Art', [image(1), image(2), image(3)])], at)
+    const ids = (lists: ReturnType<typeof of>) => lists[0]!.coming.map((c) => c.entryId)
+    const before = settledPlaylists(of(false, []))
+    const during = settledPlaylists(of(true, [1]), before)
+    expect(during[0]).toMatchObject({ checking: true, filters: ['fills'], filtered: 0 })
+    expect(ids(during)).toEqual([1, 2, 3])
+    expect(ids(settledPlaylists(of(false, [1, 3]), during))).toEqual([2])
+    expect(settledPlaylists(of(true, [1]))[0]).toMatchObject({ checking: true, coming: [], noneMatch: false })
   })
 
   it("take a url's picture from this panel's downloads only, and stop at twelve", () => {

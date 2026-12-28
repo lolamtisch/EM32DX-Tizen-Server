@@ -83,8 +83,25 @@ img {
   display: block;
   transition: opacity 0.15s;
 }
+/* Pulsing until it is there; the ground shows where no picture was before. */
 img.loading {
-  opacity: 0.6;
+  background: #8886;
+  animation: preview-pulse 1.2s ease-in-out infinite;
+}
+@keyframes preview-pulse {
+  0%,
+  100% {
+    opacity: 0.7;
+  }
+  50% {
+    opacity: 0.3;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  img.loading {
+    opacity: 0.6;
+    animation: none;
+  }
 }
 .error {
   color: #b00020;

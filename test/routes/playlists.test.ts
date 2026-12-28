@@ -101,7 +101,7 @@ describe('/api/playlists', () => {
   it('moves one panel forward and back, wrapping around, and no other', async () => {
     const other = ctx.panels.add({ name: 'Hall', host: '127.0.0.2', pin: null })
     const { id } = await create('Kitchen')
-    expect(await positionOf(id)).toEqual({ id, active: null, cursor: 0, lastTakenAt: null, skipped: [], random: false, order: [], next: null, filters: [], filtered: [] })
+    expect(await positionOf(id)).toEqual({ id, active: null, cursor: 0, lastTakenAt: null, skipped: [], random: false, order: [], next: null, filters: [], filtered: [], checking: false })
     await send('PUT', `/api/playlists/${id}`, { name: 'Kitchen', entries: [1, 2, 3].map(url) })
     const path = `/api/panels/${panel.id}/playlists/${id}/step`
     const step = (by: number) => read(send('POST', path, { by }))
