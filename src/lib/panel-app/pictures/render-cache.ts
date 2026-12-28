@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import sharp from 'sharp'
+import { Limit } from '../../limit.js'
 import { checkImage } from './image-file.js'
 import { panelDir, playlistsDir } from '../paths.js'
 import type { PictureLibrary } from './library.js'
@@ -18,8 +19,12 @@ import { renderName, type RenderSpec, type RenderSpecs, type ScreenSize, valuesO
 
 /** The widest preview the web UI asks for. */
 const MAX_PREVIEW_WIDTH = 1280
+/** Renders at a time: a page full of previews not rendered yet took a small server's memory. */
+const MAX_RENDERS = 2
 
 export class RenderCache {
+  private readonly renders = new Limit(MAX_RENDERS)
+
   constructor(
     private readonly dataDir: string,
     private readonly pictures: PictureLibrary,
@@ -56,7 +61,7 @@ export class RenderCache {
       full = await this.made(panelId, { fileId: picture, size, layers }, target)
     } else {
       checkImage(picture)
-      full = await render(picture, target, size, valuesOf({ fileId: '', size, layers }, target))
+      full = await this.renders.run(() => render(picture, target, size, valuesOf({ fileId: '', size, layers }, target)))
     }
     if (!full) return null
     const w = Math.max(16, Math.min(MAX_PREVIEW_WIDTH, Math.round(width)))
@@ -82,11 +87,15 @@ export class RenderCache {
     const dir = this.dir(panelId)
     const path = join(dir, `${renderName(spec, target)}.jpg`)
     if (existsSync(path)) return readFileSync(path)
-    const jpeg = await render(source, target, spec.size, valuesOf(spec, target))
-    mkdirSync(dir, { recursive: true })
-    writeFileSync(`${path}.tmp`, jpeg)
-    renameSync(`${path}.tmp`, path)
-    return jpeg
+    return this.renders.run(async () => {
+      // Made for another request while this one waited.
+      if (existsSync(path)) return readFileSync(path)
+      const jpeg = await render(source, target, spec.size, valuesOf(spec, target))
+      mkdirSync(dir, { recursive: true })
+      writeFileSync(`${path}.tmp`, jpeg)
+      renameSync(`${path}.tmp`, path)
+      return jpeg
+    })
   }
 
   private dir(panelId: string | null): string {
