@@ -97,7 +97,7 @@ const hasOwn = (options: RenderOptions) => Object.keys(options).length > 0
                 :file="entry.file"
                 :options="entry.options"
                 :portrait="portrait"
-                :width="portrait ? 68 : 180"
+                :width="portrait ? 128 : 288"
                 local-files
               />
             </button>
@@ -187,14 +187,14 @@ const hasOwn = (options: RenderOptions) => Object.keys(options).length > 0
   padding: 0;
   font: inherit;
   cursor: pointer;
-  width: 90px;
+  width: 144px;
   aspect-ratio: 16 / 9;
   overflow: hidden;
   border: $border solid var(--ink);
   background: var(--thumb-b);
 
   &--portrait {
-    width: 34px;
+    width: 64px;
     aspect-ratio: 9 / 16;
   }
 
@@ -240,7 +240,7 @@ const hasOwn = (options: RenderOptions) => Object.keys(options).length > 0
   }
 
   .pl-entry__thumb:not(.pl-entry__thumb--portrait) {
-    width: 72px;
+    width: 120px;
   }
 
   .pl-entry__moves {
