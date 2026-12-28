@@ -56,6 +56,36 @@ export function spare(times: number[]): (string | undefined)[] {
   return set;
 }
 
+// A day after a sleep's wake one more alarm: should the wake's be lost, the
+// panel still comes back by itself. Any wake before drops it.
+const BACKUP_AFTER_MS = 24 * 60 * 60000;
+// An alarm this close to another is the same wake.
+const SAME_WAKE_MS = 60000;
+
+function armedAround(ms: number): boolean {
+  return (saved("alarms") || []).some(function (t) { return Math.abs(t - ms) < SAME_WAKE_MS; });
+}
+
+// Null when there is one already.
+export function armBackup(wakeMs: number): AlarmResult | null {
+  const ms = wakeMs + BACKUP_AFTER_MS;
+  return armedAround(ms) ? null : arm(ms);
+}
+
+// The alarms of a sleep to come, as soon as it is known: the picture and its
+// refresh take minutes, and a panel that goes down by itself meanwhile had
+// none (Frame, 2026-12-21: nothing rang at 21:00). The sleep sets its own
+// again, seconds off in a deep sleep (the server reckons with the clock's
+// gain): one already set around then will do here, as alarms add up.
+//
+// The panel's clock is not set right here (arm() allows for it): set back, it
+// comes to the minute of Samsung's refresh again, still the one of this wake,
+// and would draw the screen once more (Frame, 2026-12-26 21:08). The sleep
+// sets it and moves the refresh in one go.
+export function armEarly(wakeMs: number): (string | undefined)[] {
+  return spare([wakeMs, wakeMs + BACKUP_AFTER_MS].filter(function (ms) { return !armedAround(ms); }));
+}
+
 // After a cold boot (an alarm from a sleep with the Wi-Fi off, the
 // button) the launcher never starts the app, the server does over MDC
 // some 80 s later (E19, 2026-11-05). So Tizen's own alarm

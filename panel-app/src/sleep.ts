@@ -3,7 +3,7 @@ import type { HelloReason } from "../../src/lib/panel-app/protocol/hello.js";
 import { beforeSleep, settleMs } from "./decisions.js";
 import { keysWaiting } from "./keys.js";
 import { drawnAt } from "./page.js";
-import { type AlarmResult, arm, forgetAlarms, launchAlarm } from "./panel/alarms.js";
+import { type AlarmResult, arm, armBackup, forgetAlarms, launchAlarm } from "./panel/alarms.js";
 import { ep } from "./panel/apis.js";
 import { setClock } from "./panel/clock.js";
 import { goToSleep, refreshAt, setStandby, shortAutoSleep } from "./panel/power.js";
@@ -55,7 +55,7 @@ export async function sleep(plan: Sleep, signal: AbortSignal): Promise<HelloReas
 // The alarm and all that goes with a sleep; gives the report about it.
 function prepare(plan: Sleep): ReportData<"sleep"> {
   const wakeMs = plan.wakeMs, standby = plan.standby;
-  const r: ReportData<"sleep"> & { alarm?: AlarmResult } = { why: plan.why, wake: wakeMs ? new Date(wakeMs).toString() : null };
+  const r: ReportData<"sleep"> & { alarm?: AlarmResult; backup?: AlarmResult } = { why: plan.why, wake: wakeMs ? new Date(wakeMs).toString() : null };
   if (!ep) return r;
   if (standby) {
     const set = setStandby(standby);
@@ -64,6 +64,8 @@ function prepare(plan: Sleep): ReportData<"sleep"> {
   if (wakeMs) {
     clockRight();
     r.alarm = arm(wakeMs);
+    const backup = armBackup(wakeMs);
+    if (backup) r.backup = backup;
     r.refresh = refreshAt(wakeMs);
     // The server tells a wake for the refresh from one by the alarm.
     r.refreshFor = wakeMs;
@@ -81,8 +83,9 @@ export function clockRight() {
   if (set) report("clock", set);
 }
 
-// Asking again: up after a sleep, whose alarms are gone.
-export function wokeUp() {
-  if (sleptAt) forgetAlarms();
+// Asking again: up after a sleep, whose alarms are gone. `wasDown`: also after
+// one the app did not ask for (the panel's auto sleep).
+export function wokeUp(wasDown: boolean) {
+  if (sleptAt || wasDown) forgetAlarms();
   sleptAt = 0;
 }

@@ -4,6 +4,7 @@ import { type Answer, PanelPage, type PanelPageOptions } from '../helpers/panel-
 
 const MIN = 60_000
 const HOUR = 60 * MIN
+const DAY = 24 * HOUR
 
 const at = (hour: number, minute = 0) => new Date(2026, 11, 27, hour, minute).getTime()
 const sleepUntil = (picture: string, wakeAt: number, { deep = false, redraw = false } = {}): Answer => ({
@@ -58,7 +59,7 @@ describe('on battery', () => {
     await panel.untilAsleep()
     expect(panel.events).toEqual(['ask start', 'download A', 'draw A', 'shown A', 'displayed A', 'ask poll', 'sleep', 'goToSleep'])
     expect(panel.picture).toBe('A')
-    expect(panel.device.alarms).toEqual([at(18)])
+    expect(panel.device.alarms).toEqual([at(18), at(18) + DAY])
     expect(panel.device.screenRefresh).toEqual({ hour: 18, minute: 0 })
     expect(panel.device.standby).toBe('ON')
   })
@@ -81,17 +82,56 @@ describe('on battery', () => {
   it('goes into deep sleep with a short auto sleep and an alarm that starts the app, and undoes both at the next start', async () => {
     const panel = onBattery(() => sleepUntil('A', at(18), { deep: true }))
     await panel.untilAsleep()
-    expect(panel.device).toMatchObject({ standby: 'OFF', autoSleep: 5, alarms: [at(18)], launchAlarms: [at(18) + 30_000] })
+    expect(panel.device).toMatchObject({ standby: 'OFF', autoSleep: 5, alarms: [at(18), at(18) + DAY], launchAlarms: [at(18) + 30_000] })
     expect(panel.reports.find((r) => r.event === 'sleep')!.known).toMatchObject({ launch: { ok: true }, refreshFor: at(18) })
     await panel.boot('alarm')
     expect(panel.device).toMatchObject({ standby: 'ON', autoSleep: 20 })
+  })
+
+  it('has its alarms set before it draws, should the panel go down by itself', async () => {
+    const panel = new PanelPage({ answer: () => sleepUntil('A', at(18)), downloadMs: 4 * MIN })
+    await panel.advance(1_000)
+    expect(panel.events).toEqual(['ask start', 'download A'])
+    expect(panel.device.alarms).toEqual([at(18), at(18) + DAY])
+    expect(panel.reported('alarm')).toEqual([{ early: ['18:00', '18:00'] }])
+  })
+
+  it('sets them again after the panel went down by itself, which dropped them', async () => {
+    const panel = new PanelPage({ answer: () => sleepUntil('A', at(18)), downloadMs: 4 * MIN })
+    await panel.advance(MIN)
+    panel.asleep = true
+    await panel.advance(HOUR)
+    await panel.wake('button')
+    expect(panel.device.alarms).toEqual([])
+    await panel.untilAsleep()
+    expect(panel.device.alarms).toEqual([at(18), at(18) + DAY])
+  })
+
+  it('adds only the exact alarm of the sleep when the next answer is seconds off', async () => {
+    let asked = 0
+    const panel = onBattery(() => ({ ...sleepUntil('A', at(18), { deep: true }), alarm: at(18) + 2_000 * asked++ }) as Answer)
+    await panel.untilAsleep()
+    expect(panel.device.alarms).toEqual([at(18), at(18) + DAY, at(18) + 2_000])
+  })
+
+  it('leaves the panel’s clock alone until it sleeps, and sets the early alarms by it', async () => {
+    const panel = onBattery(() => sleepUntil('A', at(18)))
+    panel.device.clockOff = 5 * MIN
+    await panel.advance(1_000)
+    expect(panel.device.clockOff).toBe(5 * MIN)
+    expect(panel.device.alarms.map((t) => Math.round(t / MIN) * MIN)).toEqual([at(18, 5), at(18, 5) + DAY])
+    await panel.untilAsleep()
+    expect(panel.device.clockOff).toBe(0)
+    expect(panel.device.alarms).toEqual(expect.arrayContaining([at(18), at(18) + DAY]))
   })
 
   it('sets the panel’s clock right before it sets the alarm', async () => {
     const panel = onBattery(() => sleepUntil('A', at(18)))
     panel.device.clockOff = -2 * 365 * 24 * HOUR
     await panel.untilAsleep()
-    expect(panel.device).toMatchObject({ clockOff: 0, alarms: [at(18)] })
+    expect(panel.device.clockOff).toBe(0)
+    // The early ones, by the old clock, are years back by now.
+    expect(panel.device.alarms.filter((t) => t > panel.clock.now())).toEqual([at(18), at(18) + DAY])
     expect(panel.reported('clock')).toMatchObject([{ ok: true, after_s: 0 }])
   })
 })
@@ -128,7 +168,7 @@ describe('waking up', () => {
     await panel.advance(HOUR)
     await panel.wake('button')
     await panel.untilAsleep()
-    expect(panel.device.alarms).toEqual([at(23)])
+    expect(panel.device.alarms).toEqual([at(23), at(23) + DAY])
   })
 
   it('asks when the panel stayed up although it was told to sleep', async () => {
@@ -386,7 +426,7 @@ describe('one thing at a time', () => {
     expect(panel.device).toMatchObject({ standby: 'ON', autoSleep: 20 })
     await panel.untilAsleep()
     expect(panel.take()).toEqual(['key', 'ask poll', 'download B', 'draw B', 'shown B', 'displayed B', 'ask poll', 'sleep', 'goToSleep'])
-    expect(panel.device).toMatchObject({ standby: 'OFF', alarms: [at(18)] })
+    expect(panel.device).toMatchObject({ standby: 'OFF', alarms: [at(18), at(18) + DAY] })
   })
 
   it('asks once for several presses, and after a question already on its way', async () => {
@@ -471,7 +511,7 @@ describe('a run', () => {
     await again.press()
     await again.advance(3_000)
     expect(again.take()).toEqual(['key'])
-    expect(again.device).toMatchObject({ standby: 'ON', alarms: [] })
+    expect(again.device).toMatchObject({ standby: 'ON', autoSleep: 20, launchAlarms: [] })
   })
 
   it('on battery gives up waiting for a change that never comes', async () => {
@@ -518,7 +558,7 @@ describe('goes on', () => {
     const panel = onBattery(() => sleepUntil('A', at(18)))
     panel.pageBroken = true
     await panel.untilAsleep()
-    expect(panel.device.alarms).toEqual([at(18)])
+    expect(panel.device.alarms).toEqual([at(18), at(18) + DAY])
   })
 
   it('when a request never ends', async () => {
@@ -627,6 +667,6 @@ describe('without the panel’s APIs', () => {
     const panel = onBattery(() => sleepUntil('A', at(18), { deep: true }))
     for (const name of ['setNetworkStandby', 'setAutoSleepTime', 'setScreenRefreshTime', 'getCurrentTime']) panel.device.broken.add(name)
     await panel.untilAsleep()
-    expect(panel.device.alarms).toEqual([at(18)])
+    expect(panel.device.alarms).toEqual([at(18), at(18) + DAY])
   })
 })

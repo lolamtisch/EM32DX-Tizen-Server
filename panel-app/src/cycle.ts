@@ -5,7 +5,7 @@ import { offlineRetryMs, offlineSleepMs } from "./decisions.js";
 import { isDue } from "./diagnostics/once.js";
 import { probe } from "./diagnostics/probe.js";
 import { note } from "./page.js";
-import { spare } from "./panel/alarms.js";
+import { armEarly, spare } from "./panel/alarms.js";
 import { ep } from "./panel/apis.js";
 import { charging, plugged, rebootPanel } from "./panel/power.js";
 import { cancelDraw, draw, forgetPicture, shown } from "./picture.js";
@@ -37,7 +37,7 @@ export function ask(reason: HelloReason, gapMs?: number) {
   // restarts it asks again, should it stay up.
   if (rebooting && Date.now() - rebooting < REBOOT_WAIT_MS) return;
   rebooting = 0;
-  wokeUp();
+  wokeUp(!!gapMs);
   // Never in place of a question on its way: the server may have acted on it
   // already (a start's picture is drawn again), and its answer would be lost.
   if (askingSince) return;
@@ -82,6 +82,10 @@ async function cycle(first: HelloReason, gapMs: number, signal: AbortSignal) {
     if (answer.action === "reboot") {
       reason = await reboot(signal);
       continue;
+    }
+    if (answer.action === "sleep" && ep && answer.wake_ms) {
+      const set = armEarly(answer.wake_ms);
+      if (set.length) report("alarm", { early: set });
     }
     // The e-paper is busy with the last picture: don't start another refresh
     // (or sleep on top of it) until its guard is over. Then ask again: this
