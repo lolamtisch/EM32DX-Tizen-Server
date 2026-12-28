@@ -1,4 +1,5 @@
 import { createRoute, z } from '@hono/zod-openapi'
+import { etag } from 'hono/etag'
 import type { Context } from '../lib/context.js'
 import { playlistEntryView, playlistView, playlistViews } from '../lib/api-views.js'
 import {
@@ -159,6 +160,8 @@ export function playlistsRoutes(ctx: Context) {
     ctx.renders.preview(null, SCREEN[orientation], picture, [options], w, target)
 
   const routes = createRouter()
+  // An unchanged preview is not sent again (PREVIEW_HEADERS: the browser asks each time).
+  routes.use('/preview/*', etag())
 
   routes
     .openapi(list, (c) => c.json({ playlists: playlistViews(ctx) }, 200))

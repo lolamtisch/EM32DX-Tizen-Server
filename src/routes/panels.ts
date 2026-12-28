@@ -1,5 +1,6 @@
 import { createRoute, z } from '@hono/zod-openapi'
 import type { MiddlewareHandler } from 'hono'
+import { etag } from 'hono/etag'
 import type { Context } from '../lib/context.js'
 import { removePanelFiles } from '../lib/panel-app/paths.js'
 import { panelWithStatus } from '../lib/api-views.js'
@@ -263,6 +264,9 @@ export function panelsRoutes(ctx: Context) {
     await next()
   }
   routes.use('/:id/*', lookUp) // matches /{id} itself too
+
+  // An unchanged preview is not sent again (PREVIEW_HEADERS: the browser asks each time).
+  routes.use('/:id/preview/*', etag())
 
   routes
     .openapi(listPanels, (c) => c.json(ctx.panels.list().map(withStatus), 200))

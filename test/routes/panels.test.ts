@@ -179,6 +179,10 @@ describe('/api/panels', () => {
     expect(raw.headers.get('Content-Type')).toBe('image/jpeg')
     const view = await app.request(`/api/panels/${panel.id}/preview/${images[1]!.fileId}?w=256`)
     expect(Buffer.from(await raw.arrayBuffer())).not.toEqual(Buffer.from(await view.arrayBuffer())) // graded for the inks
+    // Asked again: sent only when it is a different one.
+    const known = { headers: { 'If-None-Match': view.headers.get('ETag')! } }
+    expect((await app.request(`/api/panels/${panel.id}/preview/${images[1]!.fileId}?w=256`, known)).status).toBe(304)
+    expect((await app.request(`/api/panels/${panel.id}/preview/${images[1]!.fileId}?w=256&target=panel`, known)).status).toBe(200)
     expect((await app.request(`/api/panels/${panel.id}/preview/${images[1]!.fileId}?target=print`)).status).toBe(422)
     expect((await app.request(`/api/panels/${panel.id}/preview/${images[1]!.fileId}?options=${encodeURIComponent('{"layout":{"type":"stretch"}}')}`)).status).toBe(422)
     expect((await app.request(`/api/panels/${panel.id}/preview/${images[1]!.fileId}?options={`)).status).toBe(422)

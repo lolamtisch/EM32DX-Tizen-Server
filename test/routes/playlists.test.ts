@@ -155,6 +155,11 @@ describe('/api/playlists', () => {
       return [width, height]
     }
     expect(await size(await app.request(`/api/playlists/preview/${entry.picture}?w=160`))).toEqual([160, 90])
+    const asked = (w: number, tag?: string) => app.request(`/api/playlists/preview/${entry.picture}?w=${w}`, { headers: tag ? { 'If-None-Match': tag } : {} })
+    const tag = (await asked(160)).headers.get('ETag')!
+    const unchanged = await asked(160, tag)
+    expect([unchanged.status, unchanged.headers.get('Cache-Control'), await unchanged.text()]).toEqual([304, 'no-cache', ''])
+    expect((await asked(80, tag)).status).toBe(200)
     const form = new FormData()
     form.append('file', await png())
     form.append('w', '90')
